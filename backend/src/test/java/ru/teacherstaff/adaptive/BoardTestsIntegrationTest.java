@@ -196,7 +196,7 @@ class BoardTestsIntegrationTest {
       long codeTask = item.path("taskId").asLong();
       assertTrue(Set.of(wanted1, wanted2).contains(codeTask), "an unsolved curated story of the farthest topic at difficulty 2, neither trivial nor long, got " + codeTask);
       assertEquals(farthest, item.path("skillCode").asText()); assertEquals(2, item.path("difficulty").asInt()); assertEquals("above", item.path("zone").asText(), "no plan: everything is above the minimum");
-      assertEquals(Set.of("kind", "title", "statement", "language", "starterCode"), fields(code));
+      assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "starterCode"), fields(code));
       assertEquals("code", code.path("kind").asText()); assertEquals("JAVA", code.path("language").asText()); assertEquals("Задача " + codeTask, code.path("title").asText());
       assertEquals("starter " + codeTask, code.path("starterCode").asText()); assertEquals("starter " + codeTask, test.path("answers").path("code").asText());
       finishNow(admin, test.path("id").asLong());
@@ -276,7 +276,7 @@ class BoardTestsIntegrationTest {
       assertEquals(PARSONS_REFERENCE, item.path("reference").asText());
       // The student: the lines and their number, nothing of the solution.
       var p = test.path("items").get(0);
-      assertEquals(Set.of("kind", "title", "statement", "language", "before", "after", "lines", "extraLines"), fields(p));
+      assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "before", "after", "lines", "extraLines"), fields(p));
       assertEquals(1, p.path("extraLines").asInt()); assertEquals(item.path("lines"), p.path("lines")); assertEquals(Set.of("id", "text"), fields(p.path("lines").get(0)));
       String body = mvc.perform(get("/api/board/current").cookie(cookie(token))).andReturn().getResponse().getContentAsString();
       for (String leak : List.of("solution", "extraLineId", "reference", "the second number", "taskId", "externalKey", "wrong"))
@@ -309,7 +309,7 @@ class BoardTestsIntegrationTest {
     read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("parsons", swapped))));
     var view = adminTest(admin, id); var result = view.path("results").get(0);
     assertEquals(swapped, texts(view.path("answers").path("parsons")));
-    assertEquals(Set.of("kind", "passed", "output", "outcome", "console", "unavailable", "program"), fields(result));
+    assertEquals(Set.of("kind", "itemKey", "passed", "output", "outcome", "console", "unavailable", "program"), fields(result));
     assertTrue(result.path("passed").asBoolean()); assertEquals(assembled(List.of(BLOCK.get(1), BLOCK.get(0), BLOCK.get(2), BLOCK.get(3))), result.path("program").asText());
     assertEquals("5", view.path("ruleGrade").asText());
 
@@ -343,7 +343,7 @@ class BoardTestsIntegrationTest {
     assertEquals(one, item.path("program").asText(), "the wrong solution with the fewest changed lines"); assertEquals("b равно 3", item.path("bugDescription").asText());
     assertEquals(FIX_REFERENCE, item.path("reference").asText());
     var student = read(token, get("/api/board/current")).path("test");
-    assertEquals(Set.of("kind", "title", "statement", "language", "program"), fields(student.path("items").get(0)));
+    assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "program"), fields(student.path("items").get(0)));
     assertEquals(one, student.path("items").get(0).path("program").asText()); assertEquals(one, student.path("answers").path("fix").asText(), "the editor starts with the buggy program");
     assertFalse(student.toString().contains("b равно 3"), "the bug is not told");
     // «Запустить» for the fix item: recorded with its item, the answer saved.
@@ -834,7 +834,7 @@ class BoardTestsIntegrationTest {
     assertEquals("Молодец", unchanged.path("comment").asText());
     var report = grades.path("grades").get(0).path("report");
     assertEquals(3, report.size()); assertTrue(adminTest(admin, id).path("reportVisible").asBoolean(), "shown by default");
-    for (var entry : report) assertEquals(Set.of("kind", "title", "statement", "language", "answer", "verdict", "passed", "check", "extraUsed"), fields(entry));
+    for (var entry : report) assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "answer", "verdict", "passed", "check", "extraUsed"), fields(entry));
     assertEquals(List.of("parsons", "fix", "code"), List.of(report.get(0).path("kind").asText(), report.get(1).path("kind").asText(), report.get(2).path("kind").asText()));
     assertEquals(List.of("верно", "верно", "частично верно"), List.of(report.get(0).path("verdict").asText(), report.get(1).path("verdict").asText(), report.get(2).path("verdict").asText()));
     assertEquals(assembled(BLOCK), report.get(0).path("answer").asText()); assertFalse(report.get(0).path("extraUsed").asBoolean());
@@ -891,9 +891,9 @@ class BoardTestsIntegrationTest {
     var started = read(token, post("/api/board/tests/{id}/start", id));
     assertEquals(Set.of("id", "status", "startedAt", "endsAt", "pausedAt", "now", "durationSeconds", "items", "answers", "revision", "format"), fields(started)); assertEquals(0, started.path("revision").asInt());
     assertEquals(List.of("parsons", "fix", "code"), started.path("items").findValuesAsText("kind"));
-    assertEquals(Set.of("kind", "title", "statement", "language", "before", "after", "lines", "extraLines"), fields(started.path("items").get(0)));
-    assertEquals(Set.of("kind", "title", "statement", "language", "program"), fields(started.path("items").get(1)));
-    assertEquals(Set.of("kind", "title", "statement", "language", "starterCode"), fields(started.path("items").get(2)));
+    assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "before", "after", "lines", "extraLines"), fields(started.path("items").get(0)));
+    assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "program"), fields(started.path("items").get(1)));
+    assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "starterCode"), fields(started.path("items").get(2)));
     assertEquals(Set.of("parsons", "fix", "code"), fields(started.path("answers")));
     String text = mvc.perform(get("/api/board/current").cookie(cookie(token))).andReturn().getResponse().getContentAsString();
     assertEquals(started.path("items"), json.readTree(text).path("test").path("items"));
@@ -1123,6 +1123,127 @@ class BoardTestsIntegrationTest {
     assertEquals(now.plusSeconds(180).toString(), started.path("endsAt").asText());
     assertEquals(List.of("code"), texts(adminTest(admin, id).path("kinds")));
     expect(admin, patch("/api/admin/board/tests/{id}/call", id).contentType(MediaType.APPLICATION_JSON).content("{\"kinds\":[\"code\"]}"), status().isBadRequest(), "BOARD_CALL_NOT_EDITABLE");
+  }
+
+  @Test void changedTestCannotBeFinishedFromAnOldScreenAndLegacyClientStillWorks() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-finish", "Аня", "B-RACE-F"); long user = studentId("race-finish");
+    simpleBank(user, "BT_RACE_F");
+    codeTask("BT_RACE_F", 1, "CURATED", "curated:bt_race_f-extra:1");
+    long id = startTest(admin, token, user, List.of("code")).path("id").asLong();
+    read(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_RACE_F\",\"kind\":\"code\"}"));
+    expect(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":0,\"code\":\"old\"}"), status().isBadRequest(), "BOARD_TEST_CHANGED");
+    assertEquals("STARTED", adminTest(admin, id).path("status").asText());
+    expect(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"legacy\"}"), status().isBadRequest(), "BOARD_TEST_CHANGED");
+    expect(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":\"1\"}"), status().isBadRequest(), "BOARD_TEST_CHANGED");
+    read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":1,\"code\":\"current\"}"));
+    assertEquals("FINISHED", adminTest(admin, id).path("status").asText());
+  }
+
+  @Test void addingAfterDeadlineIsRejectedEvenDuringGrace() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-deadline", "Аня", "B-RACE-D"); long user = studentId("race-deadline");
+    simpleBank(user, "BT_RACE_D");
+    codeTask("BT_RACE_D", 1, "CURATED", "curated:bt_race_d-extra:1");
+    var started = startTest(admin, token, user, List.of("code")); long id = started.path("id").asLong();
+    now = Instant.parse(started.path("endsAt").asText());
+    expect(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_RACE_D\",\"kind\":\"code\"}"), status().isBadRequest(), "BOARD_TEST_NOT_RUNNING");
+    assertEquals(1, adminTest(admin, id).path("items").size());
+  }
+
+  @Test void pausedTestCanReceiveItemsAfterItsOriginalDeadline() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-paused", "Аня", "B-RACE-A"); long user = studentId("race-paused");
+    simpleBank(user, "BT_RACE_A");
+    codeTask("BT_RACE_A", 1, "CURATED", "curated:bt_race_a-extra:1");
+    var started = startTest(admin, token, user, List.of("code")); long id = started.path("id").asLong();
+    read(admin, post("/api/admin/board/tests/{id}/pause", id));
+    now = Instant.parse(started.path("endsAt").asText()).plusSeconds(60);
+    var added = read(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_RACE_A\",\"kind\":\"code\"}"));
+    assertEquals(2, added.path("items").size());
+  }
+
+  @Test void legacyClientCanFinishAnUnchangedTest() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-legacy", "Аня", "B-RACE-L"); long user = studentId("race-legacy");
+    simpleBank(user, "BT_RACE_L");
+    long id = startTest(admin, token, user, List.of("code")).path("id").asLong();
+    read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"legacy\"}"));
+    assertEquals("FINISHED", adminTest(admin, id).path("status").asText());
+  }
+
+  @Test void deadlineChangedWhileChoosingPreventsAdding() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-shortened", "Аня", "B-RACE-S"); long user = studentId("race-shortened");
+    simpleBank(user, "BT_RACE_S");
+    codeTask("BT_RACE_S", 1, "CURATED", "curated:bt_race_s-extra:1");
+    long id = startTest(admin, token, user, List.of("code")).path("id").asLong();
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    when(clock.instant()).thenAnswer(call -> {
+      if (calls.incrementAndGet() == 3) db.update("update board_tests set ends_at=? where id=?", START.minusSeconds(1).toString(), id);
+      return START;
+    });
+    expect(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_RACE_S\",\"kind\":\"code\"}"), status().isBadRequest(), "BOARD_TEST_NOT_RUNNING");
+    assertEquals(1, adminTest(admin, id).path("items").size());
+  }
+
+  @Test void runIsNotRecordedWhenItsItemIsReplacedDuringExecution() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-replace", "Аня", "B-RACE-P"); long user = studentId("race-replace");
+    simpleBank(user, "BT_RACE_P");
+    codeTask("BT_RACE_P", 1, "CURATED", "curated:bt_race_p-extra:1");
+    long id = startTest(admin, token, user, List.of("code")).path("id").asLong();
+    when(runner.console(any(Language.class), anyString(), anyString())).thenAnswer(call -> {
+      try { read(admin, post("/api/admin/board/tests/{id}/items/{kind}/replace", id, "code")); }
+      catch (Exception e) { throw new RuntimeException(e); }
+      return new PistonCodeRunner.Console("OK", "printed\n", null, false);
+    });
+    read(token, post("/api/board/tests/{id}/run", id).contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"code\",\"code\":\"old run\",\"revision\":0}"));
+    var after = adminTest(admin, id);
+    assertNotEquals("old run", after.path("answers").path("code").asText());
+    assertEquals(0, after.path("runs").size());
+  }
+
+  @Test void runIsRecordedWhenAnotherItemIsAddedDuringExecution() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("race-run", "Аня", "B-RACE-R"); long user = studentId("race-run");
+    simpleBank(user, "BT_RACE_R");
+    codeTask("BT_RACE_R", 1, "CURATED", "curated:bt_race_r-extra:1");
+    long id = startTest(admin, token, user, List.of("code")).path("id").asLong();
+    when(runner.console(any(Language.class), anyString(), anyString())).thenAnswer(call -> {
+      try { read(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_RACE_R\",\"kind\":\"code\"}")); }
+      catch (Exception e) { throw new RuntimeException(e); }
+      return new PistonCodeRunner.Console("OK", "printed\n", null, false);
+    });
+    read(token, post("/api/board/tests/{id}/run", id).contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"code\",\"code\":\"run it\",\"revision\":0}"));
+    var after = adminTest(admin, id);
+    assertEquals("run it", after.path("answers").path("code").asText());
+    assertEquals("run it", after.path("runs").get(0).path("code").asText());
+  }
+
+  @Test void teacherAddsRepeatedKindAndAnswersRemainIndependent() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("add-a", "Аня", "B-ADD"); long user = studentId("add-a");
+    simpleBank(user, "BT_ADD");
+    codeTask("BT_ADD", 1, "CURATED", "curated:bt_add-extra:1");
+    codeTask("BT_ADD", 1, "CURATED", "curated:bt_add-replace:1");
+    var started = startTest(admin, token, user, List.of("code")); long id = started.path("id").asLong();
+    var added = read(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"code\"}"));
+    assertEquals("BT_ADD", added.path("items").get(1).path("skillCode").asText());
+    String key = added.path("items").get(1).path("itemKey").asText();
+    assertEquals("code_1", key);
+    assertEquals(started.path("endsAt"), added.path("endsAt"));
+    var view = read(token, get("/api/board/current")).path("test");
+    assertEquals("code", view.path("items").get(0).path("itemKey").asText());
+    assertEquals(key, view.path("items").get(1).path("itemKey").asText());
+    read(token, put("/api/board/tests/{id}/answers", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"first\",\"code_1\":\"second\"}"));
+    assertEquals("first", adminTest(admin, id).path("answers").path("code").asText());
+    assertEquals("second", adminTest(admin, id).path("answers").path(key).asText());
+    var replaced = read(admin, post("/api/admin/board/tests/{id}/items/{kind}/replace", id, key));
+    assertEquals(key, replaced.path("items").get(1).path("itemKey").asText());
+    assertEquals("first", replaced.path("answers").path("code").asText());
+    assertNotEquals("second", replaced.path("answers").path(key).asText());
+    expect(token, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_ADD\",\"kind\":\"code\"}"), status().isBadRequest(), "FORBIDDEN");
   }
 
   @Test void theTeacherReplacesAnItemOfARunningTestAndTheAnswerStartsOver() throws Exception {

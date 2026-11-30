@@ -127,7 +127,7 @@ class BoardTests implements DisposableBean {
     static Boolean floor(List<Map<String, Object>> items, Map<String, Double> scores) {
         boolean minimum = false, above = false, met = true;
         for (var item : items) {
-            Double score = scores.get(item.get("kind"));
+            Double score = scores.get(itemKey(item));
             if (score == null) continue;
             if (ZONE_ABOVE.equals(item.get("zone"))) above = true;
             else if (ZONE_MINIMUM.equals(item.get("zone"))) {
@@ -163,12 +163,12 @@ class BoardTests implements DisposableBean {
         // A test of the first version (2026-10-15) may hold an «output» item: no kind of today, no score.
         for (var r : results)
             if (BoardItems.ALL.contains(r.get("kind")))
-                scores.put((String) r.get("kind"), Boolean.TRUE.equals(r.get("passed")) ? 1.0 : llm.getOrDefault(r.get("kind"), 0.0));
+                scores.put(itemKey(r), Boolean.TRUE.equals(r.get("passed")) ? 1.0 : llm.getOrDefault(itemKey(r), 0.0));
         return scores;
     }
 
     static int grade(List<Map<String, Object>> results, Map<?, ?> assessment) {
-        return BoardItems.grade(BoardItems.percent(scores(results, assessment)));
+        return BoardItems.grade(percent(results, scores(results, assessment)));
     }
 
     /**
@@ -248,17 +248,22 @@ class BoardTests implements DisposableBean {
         return seen instanceof Number n && item.get("replacedRevision") instanceof Number replacedAt && n.intValue() < replacedAt.intValue();
     }
 
+    static String itemKey(Map<String, Object> item) {
+        return item.get("itemKey") instanceof String key ? key : (String) item.get("kind");
+    }
+
     private static Map<String, Object> submitted(Map<String, Object> body, List<Map<String, Object>> items) {
         var answers = new HashMap<String, Object>();
         if (body == null) return answers;
-        for (var key : BoardItems.ALL) {
+        for (var key : body.keySet()) {
+            if ("revision".equals(key)) continue;
             Object value = body.get(key);
             if (value == null) continue;
-            var item = items.stream().filter(i -> key.equals(i.get("kind"))).findFirst().orElse(null);
+            var item = items.stream().filter(i -> key.equals(itemKey(i))).findFirst().orElse(null);
             if (item == null)
-                throw new ApiError("INVALID_ANSWER", "В этом тесте нет задания «" + BoardItems.kind(key).title() + "»");
+                throw new ApiError("INVALID_ANSWER", "В этом тесте нет такого задания: " + key);
             if (stale(item, body.get("revision"))) continue;
-            if ("parsons".equals(key)) {
+            if ("parsons".equals(item.get("kind"))) {
                 if (!(value instanceof List<?> list))
                     throw new ApiError("INVALID_ANSWER", "parsons — список строк программы");
                 var known = new HashSet<Object>();
@@ -359,7 +364,7 @@ class BoardTests implements DisposableBean {
      */
     private static Map<String, Object> floorView(List<Map<String, Object>> items, Map<String, Double> scores) {
         var all = new HashMap<String, Double>();
-        for (var item : items) all.put((String) item.get("kind"), 1.0);
+        for (var item : items) all.put(itemKey(item), 1.0);
         if (floor(items, all) == null) return null;
         return obj("grade", FLOOR, "met", scores == null ? null : floor(items, scores));
     }
@@ -372,13 +377,30 @@ class BoardTests implements DisposableBean {
         var items = new ArrayList<Map<String, Object>>();
         double points = 0;
         int max = 0;
-        for (var e : scores.entrySet()) {
-            int weight = BoardItems.kind(e.getKey()).weight();
-            items.add(obj("kind", e.getKey(), "weight", weight, "score", e.getValue()));
-            points += weight * e.getValue();
+        for (var result : results) {
+            String kind = (String) result.get("kind");
+            if (!BoardItems.ALL.contains(kind)) continue;
+            String key = itemKey(result);
+            int weight = BoardItems.kind(kind).weight();
+            double value = scores.getOrDefault(key, 0.0);
+            items.add(obj("kind", kind, "itemKey", key, "weight", weight, "score", value));
+            points += weight * value;
             max += weight;
         }
-        return obj("items", items, "points", points, "max", max, "percent", Math.round(BoardItems.percent(scores) * 10) / 10.0);
+        return obj("items", items, "points", points, "max", max, "percent", max == 0 ? 0.0 : Math.round(points / max * 1000) / 10.0);
+    }
+
+    private static double percent(List<Map<String, Object>> results, Map<String, Double> scores) {
+        double points = 0;
+        int max = 0;
+        for (var result : results) {
+            String kind = (String) result.get("kind");
+            if (!BoardItems.ALL.contains(kind)) continue;
+            int weight = BoardItems.kind(kind).weight();
+            points += weight * scores.getOrDefault(itemKey(result), 0.0);
+            max += weight;
+        }
+        return max == 0 ? 0 : points / max * 100;
     }
 
     @SuppressWarnings("unchecked")
@@ -475,14 +497,16 @@ class BoardTests implements DisposableBean {
     /**
      * STARTED → FINISHED with the given answers on top of the autosaved ones; false if another request finished it first.
      */
-    private boolean claim(long id, Map<String, Object> answers, Instant now, boolean student) {
+    private boolean claim(long id, Map<String, Object> answers, Instant now, Integer expectedRevision) {
         var set = answersUpdate(answers);
         var params = new ArrayList<Object>();
         params.add(iso(now));
         params.addAll(set.params());
         params.add(write(Map.of("status", "PENDING")));
         params.add(id);
-        return db.update("update board_tests set status='FINISHED',finished_at=?,answers_json=" + set.sql() + ",assessment_json=? where id=? and status='STARTED'", params.toArray()) > 0;
+        if (expectedRevision != null) params.add(expectedRevision);
+        return db.update("update board_tests set status='FINISHED',finished_at=?,answers_json=" + set.sql() + ",assessment_json=? where id=? and status='STARTED'"
+                + (expectedRevision != null ? " and paused_at is null and items_revision=?" : ""), params.toArray()) > 0;
     }
     private boolean claimExpired(long id, Instant now) {
         return db.update("update board_tests set status='FINISHED',finished_at=?,assessment_json=? where id=? and status='STARTED' and paused_at is null and ends_at<?",
@@ -500,7 +524,7 @@ class BoardTests implements DisposableBean {
     private JsonSet answersUpdate(Map<String, Object> answers) {
         var sql = new StringBuilder("json_set(coalesce(answers_json,'{}')");
         var params = new ArrayList<Object>();
-        for (var key : BoardItems.ALL) {
+        for (var key : answers.keySet()) {
             Object value = answers.get(key);
             if (value instanceof String text) {
                 sql.append(",'$.").append(key).append("',?");
@@ -757,23 +781,27 @@ class BoardTests implements DisposableBean {
         requireDevice(t, device);
         requireRunning(t, now);
         if (t.get("paused_at") != null) throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
-        String kind = item == null ? "code" : item instanceof String s ? s : "";
-        if (!List.of("code", "fix").contains(kind) || !kinds(t).contains(kind))
+        String key = item == null ? "code" : item instanceof String s ? s : "";
+        var selectedItem = items(t).stream().filter(i -> key.equals(itemKey(i))).findFirst().orElse(null);
+        if (selectedItem == null || !List.of("code", "fix").contains(selectedItem.get("kind")))
             throw new ApiError("INVALID_ITEM", "Запускать можно только код заданий этого теста «Исправь ошибку» и «Напиши код»");
-        boolean stale = items(t).stream().anyMatch(i -> kind.equals(i.get("kind")) && stale(i, revision));
-        // Save at launch. A newer autosave may arrive while the runner is working.
-        int launchedRevision = revision(t);
+        String kind = (String) selectedItem.get("kind");
+        boolean stale = stale(selectedItem, revision);
+        // Only the same task and replacement generation may receive this run; appending another item is harmless.
+        String sameItem = " and exists (select 1 from json_each(board_tests.items_json) i where coalesce(json_extract(i.value,'$.itemKey'),json_extract(i.value,'$.kind'))=? and json_extract(i.value,'$.taskId')=? and coalesce(json_extract(i.value,'$.replacedRevision'),-1)=?)";
+        Object taskId = selectedItem.get("taskId");
+        int replacedRevision = selectedItem.get("replacedRevision") instanceof Number n ? n.intValue() : -1;
         if (!stale)
-            db.update("update board_tests set answers_json=json_set(coalesce(answers_json,'{}'),'$." + kind + "',?) "
-                    + "where id=? and status='STARTED' and paused_at is null and items_revision=?", code, id, launchedRevision);
+            db.update("update board_tests set answers_json=json_set(coalesce(answers_json,'{}'),'$." + key + "',?) "
+                    + "where id=? and status='STARTED' and paused_at is null" + sameItem, code, id, key, taskId, replacedRevision);
         Language lang = Language.of(t.get("language"));
         long started = System.nanoTime();
         var console = runner.console(lang, code, stdin);
         log.info("Board test {} console run ({}, {}): {} in {} ms", id, lang, kind, console.status(), (System.nanoTime() - started) / 1_000_000);
         if (stale) log.info("Board test {}: a run of the replaced {} item, not saved as the answer", id, kind);
         else
-            db.update("update board_tests set runs_json=json_insert(coalesce(runs_json,'[]'),'$[#]',json(?)) where id=? and status='STARTED' and items_revision=?",
-                      write(obj("at", iso(now), "item", kind, "code", code, "console", console.view())), id, launchedRevision);
+            db.update("update board_tests set runs_json=json_insert(coalesce(runs_json,'[]'),'$[#]',json(?)) where id=? and status='STARTED'" + sameItem,
+                      write(obj("at", iso(now), "item", key, "code", code, "console", console.view())), id, key, taskId, replacedRevision);
         return obj("console", console.view());
     }
 
@@ -791,15 +819,20 @@ class BoardTests implements DisposableBean {
         requireDevice(t, device);
         if ("STARTED".equals(t.get("status"))) {
             if (t.get("paused_at") != null) throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
+            Object clientRevision = body == null ? null : body.get("revision");
+            if (clientRevision instanceof Number seen ? seen.intValue() != revision(t) : revision(t) != 0)
+                throw new ApiError("BOARD_TEST_CHANGED", "Тест изменился — обнови задания перед завершением");
             var answers = submitted(body, items(t));
             if (now.isAfter(instant(t.get("ends_at")).plus(GRACE))) answers = Map.of();
-            if (claim(id, answers, now, true)) {
+            if (claim(id, answers, now, revision(t))) {
                 log.info("Board test {} finished by the student", id);
                 check(id);
             } else {
                 var after = own(user, id);
-                if (after.get("paused_at") != null && "STARTED".equals(after.get("status")))
-                    throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
+                if ("STARTED".equals(after.get("status"))) {
+                    if (after.get("paused_at") != null) throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
+                    throw new ApiError("BOARD_TEST_CHANGED", "Тест изменился — обнови задания перед завершением");
+                }
             }
         } else if (!"FINISHED".equals(t.get("status"))) throw new ApiError("BOARD_TEST_NOT_STARTED", "Тест не начат");
         return obj("finished", true);
@@ -835,9 +868,10 @@ class BoardTests implements DisposableBean {
         for (var item : items(t)) {
             String kind = (String) item.get("kind");
             if (!BoardItems.ALL.contains(kind)) continue;
-            var result = results.stream().filter(r -> kind.equals(r.get("kind"))).findFirst().orElse(Map.of());
-            double score = scores.getOrDefault(kind, 0.0);
-            Object answer = answers.get(kind);
+            String key = itemKey(item);
+            var result = results.stream().filter(r -> key.equals(itemKey(r))).findFirst().orElse(Map.of());
+            double score = scores.getOrDefault(key, 0.0);
+            Object answer = answers.get(key);
             String code;
             Boolean extraUsed = null;
             if ("parsons".equals(kind)) {
@@ -847,7 +881,7 @@ class BoardTests implements DisposableBean {
                 code = placed.isEmpty() ? null : BoardItems.assemble((String) item.get("before"), placed.stream().map(texts::get).toList(), (String) item.get("after"));
                 if (item.get("extraLineId") != null) extraUsed = placed.contains(item.get("extraLineId"));
             } else code = answer instanceof String text && !text.isBlank() ? text : null;
-            report.add(obj("kind", kind, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedTaskStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"), "answer", code,
+            report.add(obj("kind", kind, "itemKey", key, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedTaskStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"), "answer", code,
                            "verdict", score >= 1 ? BoardAssessment.RIGHT : score > 0 ? BoardAssessment.PARTLY : "неверно", "passed", Boolean.TRUE.equals(result.get("passed")),
                            "check", result.get("output"), "extraUsed", extraUsed));
         }
@@ -875,7 +909,8 @@ class BoardTests implements DisposableBean {
         var shown = new LinkedHashMap<String, Object>();
         for (var item : items(t)) {
             String kind = (String) item.get("kind");
-            var view = obj("kind", kind, "title", translations.text((String) item.get("title"), "task-title", List.of()), "statement", translations.taskStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"));
+            String key = itemKey(item);
+            var view = obj("kind", kind, "itemKey", key, "title", translations.text((String) item.get("title"), "task-title", List.of()), "statement", translations.taskStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"));
             switch (kind) {
                 case "parsons" -> {
                     view.put("before", item.get("before"));
@@ -890,7 +925,7 @@ class BoardTests implements DisposableBean {
                 }
             }
             items.add(view);
-            shown.put(kind, answers.get(kind));
+            shown.put(key, answers.get(key));
         }
         return obj("id", t.get("id"), "status", t.get("status"), "startedAt", t.get("started_at"), "endsAt", t.get("ends_at"), "pausedAt", t.get("paused_at"), "now", iso(now()), "durationSeconds", duration(t),
                    "items", items, "answers", shown, "revision", revision(t), "format", format(t));
@@ -985,7 +1020,7 @@ class BoardTests implements DisposableBean {
     @SuppressWarnings("unchecked")
     private List<String> selectionMinimum(Map<String, Object> test, Language lang, Instant now) {
         var selection = selection(test);
-        return selection == null ? minimumTopics((String) test.get("group_name"), lang, now) : (List<String>) selection.get("minimum");
+        return selection == null || selection.get("minimum") == null ? minimumTopics((String) test.get("group_name"), lang, now) : (List<String>) selection.get("minimum");
     }
 
     PacePlan pacePlan(String group, Language lang, Instant now) {
@@ -1167,7 +1202,7 @@ class BoardTests implements DisposableBean {
                     return f;
                 }
             }
-        throw new ApiError("NO_BOARD_TASK", "Для задания «" + BoardItems.kind(kind).title() + "» не нашлось задачи в темах от минимума на сегодня до уровня студента — выбери другие задания");
+        throw new ApiError("NO_BOARD_TASK", "Для задания «" + BoardItems.kind(kind).title() + "» не нашлось подходящей задачи. Выбери другую тему или формат");
     }
 
     /** A fix starts with a successful console run that differs from the output stated in the task. */
@@ -1291,10 +1326,14 @@ class BoardTests implements DisposableBean {
             for (var item : items(t)) {
                 String kind = (String) item.get("kind");
                 try {
-                    results.add(checkItem(lang, item, answers.get(kind)));
+                    var result = checkItem(lang, item, answers.get(itemKey(item)));
+                    result.put("itemKey", itemKey(item));
+                    results.add(result);
                 } catch (RuntimeException e) {
                     log.error("Board test {}: the {} item could not be checked", id, kind, e);
-                    results.add(failedCheck(kind, "Проверка не удалась: " + e.getMessage()));
+                    var result = failedCheck(kind, "Проверка не удалась: " + e.getMessage());
+                    result.put("itemKey", itemKey(item));
+                    results.add(result);
                 }
             }
             int rule = grade(results, null);
@@ -1308,7 +1347,11 @@ class BoardTests implements DisposableBean {
             String error = "Проверка не удалась: " + e.getMessage();
             var results = new ArrayList<Map<String, Object>>();
             try {
-                for (var item : items(load(id))) results.add(failedCheck((String) item.get("kind"), error));
+                for (var item : items(load(id))) {
+                    var result = failedCheck((String) item.get("kind"), error);
+                    result.put("itemKey", itemKey(item));
+                    results.add(result);
+                }
             } catch (RuntimeException ignored) {
             }
             db.update("update board_tests set results_json=?,rule_grade='2',suggested_grade='2',assessment_json=? where id=? and results_json is null", write(results), write(unavailable(error)), id);
@@ -1434,7 +1477,8 @@ class BoardTests implements DisposableBean {
         for (var item : items) {
             String kind = (String) item.get("kind");
             if (!BoardItems.ALL.contains(kind)) continue;
-            var result = results.stream().filter(r -> kind.equals(r.get("kind"))).findFirst().orElse(Map.of());
+            String key = itemKey(item);
+            var result = results.stream().filter(r -> key.equals(itemKey(r))).findFirst().orElse(Map.of());
             boolean passed = Boolean.TRUE.equals(result.get("passed"));
             String output = (String) result.get("output");
             int weight = BoardItems.kind(kind).weight();
@@ -1444,14 +1488,14 @@ class BoardTests implements DisposableBean {
                     for (var line : lineList(item)) texts.put(line.get("id"), (String) line.get("text"));
                     var solution = item.get("solution") instanceof List<?> ids ? ids.stream().map(texts::get).toList() : List.<String>of();
                     yield new BoardAssessmentRequest.Item(kind, (String) item.get("title"), (String) item.get("statement"), weight, solution, texts.get(item.get("extraLineId")), null, null,
-                                                          (String) result.get("program"), passed, output);
+                                                          (String) result.get("program"), passed, output, key);
                 }
                 case "fix" ->
                         new BoardAssessmentRequest.Item(kind, (String) item.get("title"), (String) item.get("statement"), weight, null, null, (String) item.get("program"), (String) item.get("bugDescription"),
-                                                        answers.get("fix") instanceof String s ? s : null, passed, output);
+                                                        answers.get(key) instanceof String s ? s : null, passed, output, key);
                 default ->
                         new BoardAssessmentRequest.Item(kind, (String) item.get("title"), (String) item.get("statement"), weight, null, null, null, null,
-                                                        answers.get("code") instanceof String s ? s : null, passed, output);
+                                                        answers.get(key) instanceof String s ? s : null, passed, output, key);
             });
         }
         String skill = (String) items.stream().filter(i -> "code".equals(i.get("kind"))).findFirst().orElse(items.getFirst()).get("skillCode");
@@ -1633,25 +1677,85 @@ class BoardTests implements DisposableBean {
         return adminView(load(id));
     }
 
+    Map<String, Object> addItem(long id, Map<String, Object> body) {
+        Instant now = now();
+        settle(now);
+        String topic = body != null && body.get("topic") instanceof String value ? value : "";
+        String kind = body != null && body.get("kind") instanceof String value ? value : "";
+        if (!BoardItems.ALL.contains(kind)) throw new ApiError("INVALID_ITEM", "Неизвестный формат задания");
+        for (int attempt = 0; ; attempt++) {
+            var t = load(id);
+            if (!"STARTED".equals(t.get("status")) || !(t.get("paused_at") == null ? now() : instant(t.get("paused_at"))).isBefore(instant(t.get("ends_at"))))
+                throw new ApiError("BOARD_TEST_NOT_RUNNING", "Добавить задание можно только в идущий тест");
+            if (attestation(t))
+                throw new ApiError("BOARD_FIXED_TASK", "В этот тест нельзя добавить задание");
+            Language lang = Language.of(t.get("language"));
+            if (!topic.isBlank() && count("select count(*) from skills where language=? and code=?", lang.name(), topic) == 0)
+                throw new ApiError("INVALID_TOPICS", "Неизвестная тема курса");
+            var items = new ArrayList<>(items(t));
+            Set<Long> usedTasks = new HashSet<>();
+            for (var existing : items) {
+                usedTasks.add(((Number) existing.get("taskId")).longValue());
+                if (existing.get("replacedTaskIds") instanceof List<?> earlier)
+                    for (Object e : earlier) usedTasks.add(((Number) e).longValue());
+            }
+            Set<String> usedStories = new HashSet<>();
+            if (!usedTasks.isEmpty()) db.query("select id,source='CURATED',external_key from tasks where id in " + in(usedTasks.size()), (RowCallbackHandler) rs -> {
+                String external = rs.getString(3);
+                usedStories.add(rs.getInt(2) == 1 && external != null && external.matches("curated:[^:]+:.+") ? story(external) : "task:" + rs.getLong(1));
+            }, usedTasks.toArray());
+            var minimum = selectionMinimum(t, lang, now);
+            var topics = topic.isBlank() ? selectedTopics(t) : List.of(topic);
+            if (topics == null) {
+                var call = selection(t);
+                topics = call != null && call.get("date") != null ? minimum : items.stream()
+                        .filter(item -> !item.containsKey("itemKey"))
+                        .map(item -> (String) item.get("skillCode")).distinct().toList();
+            }
+            var fresh = chooseItems(((Number) t.get("user_id")).longValue(), lang, List.of(kind), minimum, now,
+                    new HashMap<>(), usedTasks, usedStories, topics, false).getFirst();
+            int suffix = 1;
+            Set<String> keys = new HashSet<>();
+            for (var existing : items) keys.add(itemKey(existing));
+            while (keys.contains(kind + "_" + suffix)) suffix++;
+            String key = kind + "_" + suffix;
+            fresh.put("itemKey", key);
+            fresh.put("addedTopic", fresh.get("skillCode"));
+            items.add(fresh);
+            var set = answersUpdate(Map.of(key, initialAnswer(fresh)));
+            var params = new ArrayList<Object>();
+            params.add(write(items));
+            params.addAll(set.params());
+            params.add(id);
+            params.add(revision(t));
+            params.add(iso(now()));
+            if (db.update("update board_tests set items_json=?,answers_json=" + set.sql() + ",items_revision=items_revision+1 where id=? and status='STARTED' and items_revision=? and ends_at>coalesce(paused_at,?)", params.toArray()) > 0)
+                return adminView(load(id));
+            if (attempt > 0) throw new ApiError("BOARD_TEST_CHANGED", "Тест только что изменился — попробуй ещё раз");
+        }
+    }
+
     /**
      * POST /api/admin/board/tests/{id}/items/{kind}/replace: another task for one item of a running test — the same kind and
      * source rules (an attestation: another pool task by its rules), never a task or story the test holds or held (the item
      * keeps them in replacedTaskIds); the item's answer
      * starts over, the timer goes on, items_revision grows so that the test screen reloads the item.
      */
-    Map<String, Object> replaceItem(long id, String kind) {
+    Map<String, Object> replaceItem(long id, String key) {
         Instant now = now();
         settle(now);
         for (int attempt = 0; ; attempt++) {
             var t = load(id);
             if (!"STARTED".equals(t.get("status")) || (t.get("paused_at") == null && now.isAfter(instant(t.get("ends_at")).plus(GRACE))))
                 throw new ApiError("BOARD_TEST_NOT_RUNNING", "Заменить задание можно только в идущем тесте");
-            if (selection(t) != null && selection(t).containsKey("taskId")) throw new ApiError("BOARD_FIXED_TASK", "Выбранную задачу нельзя заменить");
             var items = new ArrayList<>(items(t));
             int index = -1;
-            for (int i = 0; i < items.size(); i++) if (items.get(i).get("kind").equals(kind)) index = i;
-            if (!BoardItems.ALL.contains(kind) || index < 0)
+            for (int i = 0; i < items.size(); i++) if (itemKey(items.get(i)).equals(key)) index = i;
+            if (index < 0)
                 throw new ApiError("INVALID_ITEM", "В этом тесте нет такого задания");
+            if (selection(t) != null && selection(t).containsKey("taskId") && !items.get(index).containsKey("itemKey"))
+                throw new ApiError("BOARD_FIXED_TASK", "Выбранную задачу нельзя заменить");
+            String kind = (String) items.get(index).get("kind");
             Language lang = Language.of(t.get("language"));
             long user = ((Number) t.get("user_id")).longValue();
             var minimum = selectionMinimum(t, lang, now);
@@ -1663,23 +1767,26 @@ class BoardTests implements DisposableBean {
                 usedTasks.add(task);
                 if (item.get("replacedTaskIds") instanceof List<?> earlier)
                     for (Object e : earlier) usedTasks.add(((Number) e).longValue());
-                if (!kind.equals(item.get("kind")) && BoardItems.ALL.contains(item.get("kind")))
+                if (!key.equals(itemKey(item)) && !kind.equals(item.get("kind")) && BoardItems.ALL.contains(item.get("kind")))
                     chosen.put((String) item.get("kind"), new Fit(new Candidate(task, (String) item.get("skillCode"), null, null, null, null, false, null, null, null, null, null), null, 0));
             }
             Set<String> usedStories = new HashSet<>();
             db.query("select id,source='CURATED',external_key from tasks where id in " + in(usedTasks.size()), (RowCallbackHandler) rs -> {
-                String key = rs.getString(3);
-                usedStories.add(rs.getInt(2) == 1 && key != null && key.matches("curated:[^:]+:.+") ? story(key) : "task:" + rs.getLong(1));
+                String external = rs.getString(3);
+                usedStories.add(rs.getInt(2) == 1 && external != null && external.matches("curated:[^:]+:.+") ? story(external) : "task:" + rs.getLong(1));
             }, usedTasks.toArray());
             var old = items.get(index);
             var fresh = attestation(t) ? attestationItem(user, lang, (String) t.get("group_name"), now, usedTasks)
-                    : chooseItems(user, lang, List.of(kind), minimum, now, chosen, usedTasks, usedStories, selectedTopics(t), selection(t) != null).getFirst();
+                    : chooseItems(user, lang, List.of(kind), minimum, now, chosen, usedTasks, usedStories,
+                            old.get("addedTopic") instanceof String topic ? List.of(topic) : selectedTopics(t), selection(t) != null).getFirst();
             var replaced = new ArrayList<Object>(old.get("replacedTaskIds") instanceof List<?> earlier ? earlier : List.of());
             replaced.add(old.get("taskId"));
+            if (old.containsKey("itemKey")) fresh.put("itemKey", key);
+            if (old.containsKey("addedTopic")) fresh.put("addedTopic", old.get("addedTopic"));
             fresh.put("replacedTaskIds", replaced);
             fresh.put("replacedRevision", revision(t) + 1);
             items.set(index, fresh);
-            var set = answersUpdate(Map.of(kind, initialAnswer(fresh)));
+            var set = answersUpdate(Map.of(key, initialAnswer(fresh)));
             var params = new ArrayList<Object>();
             params.add(write(items));
             params.addAll(set.params());
@@ -1762,7 +1869,7 @@ class BoardTests implements DisposableBean {
         settle(now);
         var t = load(id);
         if ("STARTED".equals(t.get("status"))) {
-            if (claim(id, Map.of(), now, false)) {
+            if (claim(id, Map.of(), now, null)) {
                 log.info("Board test {} finished by the teacher", id);
                 check(id);
             }

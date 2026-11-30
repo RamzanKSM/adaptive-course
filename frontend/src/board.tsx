@@ -6,7 +6,7 @@ import { CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObjec
 import CodeMirror from '@uiw/react-codemirror'
 import { api, ApiError, patch, post, remove, setStationToken, stationToken } from './api'
 import { ConsolePanel } from './console'
-import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
+import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown, TaskStatement } from './editor'
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
 import { groupCourse, moscow } from './pairs'
@@ -199,20 +199,20 @@ type RunKind = 'code' | 'fix'
  * Nothing here shows the solution, the checks or a grade.
  */
 export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BOARD_API }: { test: BoardStudentTest; name: string; onFinished: () => void; endpoints?: BoardTestApi }) {
-  // The items are the ones the screen was built with; a replaced item comes with a new revision of the test (see below).
   const [items, setItems] = useState(test.items)
-  const parsonsItem = items.find((i): i is ParsonsItem => i.kind === 'parsons')
-  const fixItem = items.find((i): i is FixItem => i.kind === 'fix')
-  const codeItem = items.find((i): i is CodeItem => i.kind === 'code')
-  const initialCode = codeItem ? starterOf(codeItem) : ''
-  const [code, setCode] = useState(() => test.answers.code ?? initialCode)
-  const [fix, setFix] = useState(() => test.answers.fix ?? fixItem?.program ?? '')
-  const [parsons, setParsons] = useState<string[]>(() => placedOf(parsonsItem, test.answers.parsons))
-  /** Only the chosen kinds go to the server. */
-  const payload = (): BoardAnswers => ({ ...(parsonsItem && { parsons }), ...(fixItem && { fix }), ...(codeItem && { code }) })
-  const latest = useRef(payload())
-  latest.current = payload()
-  const touched: Record<BoardItemKind, boolean> = { parsons: parsons.length > 0, fix: !!fixItem && fix !== fixItem.program, code: !!codeItem && code !== initialCode }
+  const initialAnswer = (item: BoardStudentItem, answers: BoardAnswers) => {
+    const saved = answers[itemKey(item)]
+    return item.kind === 'parsons' ? placedOf(item, Array.isArray(saved) ? saved : undefined)
+      : typeof saved === 'string' ? saved : item.kind === 'fix' ? item.program : starterOf(item)
+  }
+  const [answers, setAnswers] = useState<BoardAnswers>(() => Object.fromEntries(test.items.map(item => [itemKey(item), initialAnswer(item, test.answers)])))
+  const latest = useRef(answers)
+  latest.current = answers
+  const touched = (item: BoardStudentItem) => {
+    const answer = answers[itemKey(item)]
+    return item.kind === 'parsons' ? Array.isArray(answer) && answer.length > 0 : answer !== (item.kind === 'fix' ? item.program : starterOf(item))
+  }
+  const setAnswer = (key: string, value: string | string[]) => { setAnswers(current => ({ ...current, [key]: value })); edited(key) }
   const [step, setStep] = useState(0)
   const active = items[Math.min(step, items.length - 1)]
 
@@ -222,7 +222,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const left = ms(test.endsAt) - (test.pausedAt ? ms(test.pausedAt) : now + offset)
   const over = !test.pausedAt && left <= 0
   const [finishing, setFinishing] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [finishRevision, setFinishRevision] = useState<number | null>(null)
   const [error, setError] = useState('')
   const locked = over || finishing || !!test.pausedAt
   const done = useRef(false)
@@ -248,20 +248,20 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     finally { saving.current = false }
   }, [test.id])
   /** Only the items edited on this screen go to the server; the rest keep what is saved there. */
-  const changed = useRef(new Set<BoardItemKind>())
-  const changedAnswers = (): BoardAnswers => Object.fromEntries(Object.entries(latest.current).filter(([kind]) => changed.current.has(kind as BoardItemKind)))
-  const edited = (kind: BoardItemKind) => { changed.current.add(kind); dirty.current = true; setSave('dirty') }
+  const changed = useRef(new Set<string>())
+  const changedAnswers = (): BoardAnswers => Object.fromEntries(Object.entries(latest.current).filter(([kind]) => changed.current.has(kind)))
+  const edited = (kind: string) => { changed.current.add(kind); dirty.current = true; setSave('dirty') }
   useEffect(() => {
     if (!dirty.current) return
     const timer = setTimeout(persist, AUTOSAVE_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [code, fix, parsons, persist])
+  }, [answers, persist])
   useEffect(() => { const timer = setInterval(persist, AUTOSAVE_MS); return () => clearInterval(timer) }, [persist])
 
-  const finish = useCallback(async () => {
-    if (done.current) return
-    done.current = true; setFinishing(true); setConfirming(false); setError('')
-    try { await send<{ finished: boolean }>('finish', 'POST', { ...changedAnswers(), revision: revision.current }); onFinished() }
+  const finish = useCallback(async (confirmedRevision: number) => {
+    if (done.current || confirmedRevision !== revision.current) return
+    done.current = true; setFinishing(true); setFinishRevision(null); setError('')
+    try { await send<{ finished: boolean }>('finish', 'POST', { ...changedAnswers(), revision: confirmedRevision }); onFinished() }
     catch (e) {
       // Time is up or the server already closed the test (e.g. the teacher finished it): the answers are on the server.
       if (e instanceof ApiError && e.code === 'BOARD_TEST_OVER') { onFinished(); return }
@@ -274,9 +274,9 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
 
   // ───── «Запустить» (code and fix; each item keeps its own console) ─────
   const [stdin, setStdin] = useState('')
-  const [runs, setRuns] = useState<Partial<Record<RunKind, { console: ConsoleRun; n: number }>>>({})
-  const [running, setRunning] = useState<RunKind | null>(null)
-  async function runItem(item: RunKind, text: string) {
+  const [runs, setRuns] = useState<Record<string, { console: ConsoleRun; n: number }>>({})
+  const [running, setRunning] = useState<string | null>(null)
+  async function runItem(item: string, text: string) {
     setRunning(item); setError('')
     try {
       const result = await send<{ console: ConsoleRun }>('run', 'POST', { item, code: text, revision: revision.current, stdin })
@@ -288,24 +288,30 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
 
   // ───── the teacher replaced an item: a new revision; the replaced items start over, the others keep the local answers ─────
   const [replaced, setReplaced] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
+  const [addedNotice, setAddedNotice] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
   useEffect(() => {
     const next = test.revision ?? 0
     if (next === revision.current || !test.items?.length) return
     revision.current = next
-    const before = new Map(items.map(i => [i.kind, JSON.stringify(i)]))
-    const fresh = test.items.filter(i => before.get(i.kind) !== JSON.stringify(i))
+    setFinishRevision(null)
+    const before = new Map(items.map(i => [itemKey(i), JSON.stringify(i)]))
+    const replacedItems = test.items.filter(i => before.has(itemKey(i)) && before.get(itemKey(i)) !== JSON.stringify(i))
+    const added = test.items.filter(i => !before.has(itemKey(i)))
     setItems(test.items)
-    for (const item of fresh) {
-      changed.current.delete(item.kind)
-      if (item.kind === 'code') setCode(test.answers.code ?? starterOf(item))
-      else if (item.kind === 'fix') setFix(test.answers.fix ?? item.program)
-      else setParsons(placedOf(item, test.answers.parsons))
-    }
-    if (!fresh.length) return
-    setRuns(r => Object.fromEntries(Object.entries(r).filter(([kind]) => !fresh.some(i => i.kind === kind))))
-    setReplaced(current => ({ kinds: fresh.map(i => i.kind), n: (current?.n ?? 0) + 1 }))
+    setAnswers(current => {
+      const updated = { ...current }
+      for (const item of [...replacedItems, ...added]) updated[itemKey(item)] = initialAnswer(item, test.answers)
+      return updated
+    })
+    for (const item of replacedItems) changed.current.delete(itemKey(item))
+    if (added.length) setAddedNotice(current => ({ kinds: added.map(i => i.kind), n: (current?.n ?? 0) + 1 }))
+    if (!replacedItems.length) return
+    setRuns(r => Object.fromEntries(Object.entries(r).filter(([key]) => !replacedItems.some(i => itemKey(i) === key))))
+    setReplaced(current => ({ kinds: replacedItems.map(i => i.kind), n: (current?.n ?? 0) + 1 }))
   }, [test.revision]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!replaced) return; const timer = setTimeout(() => setReplaced(null), 10_000); return () => clearTimeout(timer) }, [replaced])
+
+  useEffect(() => { if (!addedNotice) return; const timer = setTimeout(() => setAddedNotice(null), 10_000); return () => clearTimeout(timer) }, [addedNotice])
 
   // Steps: ← → between the tabs (WAI-ARIA tabs pattern).
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
@@ -333,12 +339,12 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
         <span><small>{attest ? uiText("Аттестация") : uiText("Ответ у доски")}</small><b>{name}</b></span>
       </div>
       {items.length > 1 ? <div className="board-steps" role="tablist" aria-label={uiText("Задания теста")}>
-        {items.map((item, i) => <button key={item.kind} ref={el => { tabs.current[i] = el }} type="button" role="tab" id={`board-tab-${item.kind}`}
-          aria-selected={item === active} aria-controls={`board-panel-${item.kind}`} tabIndex={item === active ? 0 : -1}
-          className={`board-step ${item === active ? 'active' : ''} ${touched[item.kind] ? 'touched' : ''}`} onClick={() => setStep(i)} onKeyDown={e => onTabKey(e, i)}>
+        {items.map((item, i) => <button key={itemKey(item)} ref={el => { tabs.current[i] = el }} type="button" role="tab" id={`board-tab-${itemKey(item)}`}
+          aria-selected={item === active} aria-controls={`board-panel-${itemKey(item)}`} tabIndex={item === active ? 0 : -1}
+          className={`board-step ${item === active ? 'active' : ''} ${touched(item) ? 'touched' : ''}`} onClick={() => setStep(i)} onKeyDown={e => onTabKey(e, i)}>
           <span className="board-num">{i + 1}</span>
           <span className="board-step-title">{kindLabel(item.kind)}</span>
-          {touched[item.kind] && <span className="board-step-mark" title={uiText("Ты уже начал это задание")}><Icon name="check" size={15} /><span className="sr-only">{uiText("начато")}</span></span>}
+          {touched(item) && <span className="board-step-mark" title={uiText("Ты уже начал это задание")}><Icon name="check" size={15} /><span className="sr-only">{uiText("начато")}</span></span>}
         </button>)}
       </div> : <span />}
       <div className={`board-timer ${low ? 'low' : ''} ${over ? 'over' : ''}`} role="timer" aria-live="off" aria-label={tr(currentLocale(), `Осталось ${clock(left)}`, `Temps restant : ${clock(left)}`, `المتبقي ${clock(left)}`)}>
@@ -346,11 +352,12 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
       </div>
       <div className="board-bar-actions">
         <SaveBadge state={locked ? 'saved' : save} />
-        <button type="button" className="primary" disabled={locked} onClick={() => setConfirming(true)}><Icon name="flag" size={18} /> {finishText}</button>
+        <button type="button" className="primary" disabled={locked} onClick={() => setFinishRevision(revision.current)}><Icon name="flag" size={18} /> {finishText}</button>
       </div>
     </header>
     {error && <p className="board-error" role="alert">{error}</p>}
     {replaced && <p key={replaced.n} className="board-notice" role="status"><Icon name="refresh" size={20} /> {uiText("Задание заменено:")} {replaced.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}{uiText(". Начни его заново — таймер идёт дальше.")}</p>}
+    {addedNotice && <p key={addedNotice.n} className="board-notice" role="status"><Icon name="flag" size={20} /> {uiText("Добавлено задание:")} {addedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
     <div className="board-body">
       {items.map((item, i) => {
         const next = items[i + 1], prev = items[i - 1]
@@ -358,21 +365,21 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
           <p className="board-item-eyebrow">{items.length > 1 && tr(currentLocale(), `${i + 1} из ${items.length} · `, `${i + 1} sur ${items.length} · `, `${i + 1} من ${items.length} · `)}{kindLabel(item.kind)}</p>
           {item.title && <h2 className="board-task-title">{item.title}</h2>}
           {item.kind === 'fix' && <p className="board-callout"><Icon name="target" size={22} /> {uiText("В программе есть ошибка: она работает не так, как требует условие. Найди и исправь её.")}</p>}
-          {item.statement && <div className="board-statement"><Markdown>{item.statement}</Markdown></div>}
+          {item.statement && <div className="board-statement"><TaskStatement>{item.statement}</TaskStatement></div>}
         </>
-        return <section key={item.kind} id={`board-panel-${item.kind}`} className={`board-item ${items.length > 1 ? 'has-nav' : ''}`} hidden={item !== active}
-          role={items.length > 1 ? 'tabpanel' : undefined} aria-labelledby={items.length > 1 ? `board-tab-${item.kind}` : undefined} aria-label={items.length > 1 ? undefined : kindLabel(item.kind)}>
-          {item.kind === 'parsons' ? <Parsons item={item} placed={parsons} locked={locked} head={head} toolbar={toolbar(item)} onChange={ids => { setParsons(ids); edited('parsons') }} />
+        return <section key={itemKey(item)} id={`board-panel-${itemKey(item)}`} className={`board-item ${items.length > 1 ? 'has-nav' : ''}`} hidden={item !== active}
+          role={items.length > 1 ? 'tabpanel' : undefined} aria-labelledby={items.length > 1 ? `board-tab-${itemKey(item)}` : undefined} aria-label={items.length > 1 ? undefined : kindLabel(item.kind)}>
+          {item.kind === 'parsons' ? <Parsons item={item} placed={Array.isArray(answers[itemKey(item)]) ? answers[itemKey(item)] as string[] : []} locked={locked} head={head} toolbar={toolbar(item)} onChange={ids => setAnswer(itemKey(item), ids)} />
             : <>
               <div className="board-task">{head}</div>
               <div className="board-work">
-                {toolbar(item, <button type="button" className="ghost board-run-button" disabled={locked || running !== null || !(item.kind === 'fix' ? fix : code).trim()} onClick={() => runItem(item.kind, item.kind === 'fix' ? fix : code)}>
-                  {running === item.kind ? <><span className="spinner" aria-hidden="true" /> {uiText("Запускаем…")}</> : <><Icon name="terminal" size={18} /> {uiText("Запустить")}</>}</button>)}
-                <CodeMirror className="code-editor board-editor" value={item.kind === 'fix' ? fix : code} extensions={EDITOR_EXTENSIONS[item.language]} editable={!locked} readOnly={locked}
-                  onChange={value => { if (item.kind === 'fix') setFix(value); else setCode(value); edited(item.kind) }}
+                {toolbar(item, <button type="button" className="ghost board-run-button" disabled={locked || running !== null || !(typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '').trim()} onClick={() => runItem(itemKey(item), typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '')}>
+                  {running === itemKey(item) ? <><span className="spinner" aria-hidden="true" /> {uiText("Запускаем…")}</> : <><Icon name="terminal" size={18} /> {uiText("Запустить")}</>}</button>)}
+                <CodeMirror className="code-editor board-editor" value={typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : ''} extensions={EDITOR_EXTENSIONS[item.language]} editable={!locked} readOnly={locked}
+                  onChange={value => setAnswer(itemKey(item), value)}
                   aria-label={item.kind === 'fix' ? tr(currentLocale(), `Программа с ошибкой на ${courseTitle(item.language)}`, `Programme erroné en ${courseTitle(item.language)}`, `برنامج فيه خطأ بلغة ${courseTitle(item.language)}`) : tr(currentLocale(), `Редактор решения на ${courseTitle(item.language)}`, `Éditeur de solution ${courseTitle(item.language)}`, `محرر الحل بلغة ${courseTitle(item.language)}`)} />
                 {item.kind === 'code' && item.bankTask && <label>{tr(currentLocale(), "Входные данные", "Données d’entrée", "بيانات الإدخال")}<textarea rows={3} maxLength={10000} disabled={locked} value={stdin} onChange={e => setStdin(e.target.value)} /></label>}
-                {runs[item.kind] && <ConsolePanel key={runs[item.kind]!.n} run={runs[item.kind]!.console} origin="run" language={item.language} />}
+                {runs[itemKey(item)] && <ConsolePanel key={runs[itemKey(item)]!.n} run={runs[itemKey(item)]!.console} origin="run" language={item.language} />}
               </div>
             </>}
           {items.length > 1 && <nav className="board-step-nav" aria-label={uiText("Переход между заданиями")}>
@@ -382,14 +389,14 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
         </section>
       })}
     </div>
-    {confirming && !locked && <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-confirm-title">
+    {finishRevision !== null && finishRevision === (test.revision ?? 0) && !locked && <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-confirm-title">
       <div className="board-call">
         <h2 id="board-confirm-title" className="title">{finishText}?</h2>
         <p>{attest ? uiText("Работа отправится преподавателю, изменить её") : uiText("Ответы отправятся преподавателю, изменить их")} {uiText("будет нельзя. Осталось")} {clock(left)}.</p>
-        {items.some(i => !touched[i.kind]) && <p className="board-confirm-warn">{uiText("Не начато:")} {items.filter(i => !touched[i.kind]).map(i => `«${kindLabel(i.kind)}»`).join(', ')}.</p>}
+        {items.some(i => !touched(i)) && <p className="board-confirm-warn">{uiText("Не начато:")} {items.filter(i => !touched(i)).map(i => `«${kindLabel(i.kind)}»`).join(', ')}.</p>}
         <div className="board-confirm-actions">
-          <button type="button" className="ghost big" onClick={() => setConfirming(false)} autoFocus>{attest ? uiText("Продолжить") : uiText("Продолжить тест")}</button>
-          <button type="button" className="primary big" onClick={finish}>{attest ? uiText("Сдать") : uiText("Завершить")}</button>
+          <button type="button" className="ghost big" onClick={() => setFinishRevision(null)} autoFocus>{attest ? uiText("Продолжить") : uiText("Продолжить тест")}</button>
+          <button type="button" className="primary big" onClick={() => finish(finishRevision)}>{attest ? uiText("Сдать") : uiText("Завершить")}</button>
         </div>
       </div>
     </div>}
@@ -397,6 +404,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   </main>
 }
 
+const itemKey = (item: { itemKey?: string | null; kind: BoardItemKind }) => item.itemKey || item.kind
 const starterOf = (item: CodeItem) => item.starterCode || FALLBACK_CODE[item.language]
 /** The saved order of «Собери программу» without unknown or repeated ids. */
 const placedOf = (item: ParsonsItem | undefined, saved: string[] | null | undefined) => {
@@ -621,7 +629,7 @@ function StudentGrade({ grade: g, open: initiallyOpen }: { grade: BoardStudentGr
         {open ? uiText("Свернуть") : uiText("Разбор")} <Icon name={open ? 'back' : 'arrow'} size={14} /></button>}
     </div>
     {report && open && <div className="board-report" id={id}>
-      {report.map((item, i) => <div key={item.kind} className="board-report-item">
+      {report.map((item, i) => <div key={itemKey(item)} className="board-report-item">
         <div className="board-report-item-head">
           <h3><span className="board-num small">{i + 1}</span> {KIND[item.kind] ? kindLabel(item.kind) : item.kind}{item.title && <span className="muted"> · {item.title}</span>}</h3>
           <span className={`check-tag ${VERDICT_TONE[item.verdict] ?? ''}`}><Icon name={item.verdict === 'верно' ? 'check' : 'x'} size={14} />{item.verdict === 'верно' ? tr(currentLocale(), 'верно', 'correct', 'صحيح') : item.verdict === 'частично верно' ? tr(currentLocale(), 'частично верно', 'partiellement correct', 'صحيح جزئياً') : tr(currentLocale(), 'не верно', 'incorrect', 'غير صحيح')}</span>
@@ -1223,16 +1231,17 @@ function BoardStations({ request, onBecomeStation }: { request: Request; onBecom
 const SUMMARY_HINT = tr(currentLocale(), "Открой сданный тест — здесь будут баллы, оценка LLM и итоговая оценка.", "Ouvre un test remis pour voir les points, l’évaluation LLM et la note finale.", "افتح اختبار تم تسليمه عشان تشوف النقاط وتقييم المساعد والدرجة النهائية.")
 
 /** Results of one item, whether the backend sends them aligned with items or keyed by kind. */
-function checkOf(test: BoardAdminTest, kind: BoardItemKind, index: number): BoardCheck | null {
+function checkOf(test: BoardAdminTest, item: BoardAdminItem, index: number): BoardCheck | null {
   const results = test.results
+  const key = itemKey(item)
   if (!results) return null
-  if (Array.isArray(results)) return results.find(r => r?.kind === kind) ?? results[index] ?? null
-  return results[kind] ?? null
+  if (Array.isArray(results)) return results.find(r => r?.itemKey === key) ?? results[index] ?? null
+  return results[key] ?? null
 }
 /** The centre of an opened test: its items as tabs, one at a time, then the points and the runs. */
-function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?: (kind: BoardItemKind) => Promise<boolean> }) {
+function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?: (key: string, kind: BoardItemKind) => Promise<boolean> }) {
   const items = test.items ?? []
-  const explanation = (kind: BoardItemKind) => test.assessment?.status === 'DONE' ? test.assessment.items?.find(i => i.item === kind) : undefined
+  const explanation = (item: BoardAdminItem) => test.assessment?.status === 'DONE' ? test.assessment.items?.find(i => (i.itemKey || i.item) === itemKey(item)) : undefined
   const [tab, setTab] = useState(0)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -1244,22 +1253,22 @@ function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?:
   const shown = Math.min(tab, items.length - 1)
   return <>
     {items.length > 0 && <div className="board-item-tabs" role="tablist" aria-label={uiText("Задания теста")}>
-      {items.map((item, i) => <button key={item.kind} ref={el => { tabs.current[i] = el }} type="button" role="tab" id={`board-review-tab-${test.id}-${item.kind}`}
-        aria-selected={i === shown} aria-controls={`board-review-${test.id}-${item.kind}`} tabIndex={i === shown ? 0 : -1}
+      {items.map((item, i) => <button key={itemKey(item)} ref={el => { tabs.current[i] = el }} type="button" role="tab" id={`board-review-tab-${test.id}-${itemKey(item)}`}
+        aria-selected={i === shown} aria-controls={`board-review-${test.id}-${itemKey(item)}`} tabIndex={i === shown ? 0 : -1}
         className={`board-item-tab ${i === shown ? 'active' : ''}`} onClick={() => setTab(i)} onKeyDown={e => onTabKey(e, i)}>
-        <span className="board-num small">{i + 1}</span>{KIND[item.kind] ? kindLabel(item.kind) : item.kind}<CheckTag check={checkOf(test, item.kind, i)} />
+        <span className="board-num small">{i + 1}</span>{KIND[item.kind] ? kindLabel(item.kind) : item.kind}<CheckTag check={checkOf(test, item, i)} />
       </button>)}
     </div>}
     {items.map((item, i) => {
-      const check = checkOf(test, item.kind, i)
-      return <BoardItemBlock key={item.kind} id={`board-review-${test.id}-${item.kind}`} labelledBy={`board-review-tab-${test.id}-${item.kind}`} hidden={i !== shown}
-        item={item} check={check} explanation={explanation(item.kind)}>
-        {onReplace && !test.bankTask && <ReplaceItem key={`${item.kind}:${item.taskId ?? ''}`} kind={item.kind} onReplace={onReplace} />}
+      const check = checkOf(test, item, i)
+      return <BoardItemBlock key={itemKey(item)} id={`board-review-${test.id}-${itemKey(item)}`} labelledBy={`board-review-tab-${test.id}-${itemKey(item)}`} hidden={i !== shown}
+        item={item} check={check} explanation={explanation(item)}>
+        {onReplace && !(test.bankTask && !item.itemKey) && <ReplaceItem key={`${itemKey(item)}:${item.taskId ?? ''}`} kind={item.kind} onReplace={kind => onReplace(itemKey(item), kind)} />}
         {item.statement && <div className="board-statement-open"><small>{uiText("Условие")}</small><Markdown>{item.statement}</Markdown></div>}
-        {item.kind === 'parsons' ? <ParsonsReview item={item} placed={test.answers?.parsons ?? null} assembled={check?.program ?? null} />
+        {item.kind === 'parsons' ? <ParsonsReview item={item} placed={(Array.isArray(test.answers?.[itemKey(item)]) ? test.answers?.[itemKey(item)] as string[] : null)} assembled={check?.program ?? null} />
           : item.kind === 'fix' ? <>
             <div className="compare-grid">
-              <div><small>{uiText("Исправленный код студента")}</small><pre>{test.answers?.fix || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
+              <div><small>{uiText("Исправленный код студента")}</small><pre>{test.answers?.[itemKey(item)] || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
               <div><small>{item.reference ? uiText("Эталонное решение") : uiText("Программа с ошибкой")}</small><pre>{item.reference || item.program || '—'}</pre></div>
             </div>
             {item.bugDescription && <p className="board-bug"><b>{uiText("Ошибка:")}</b> {item.bugDescription}</p>}
@@ -1268,21 +1277,21 @@ function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?:
             : item.attestation ? <>
               <AttestationCovers item={item} />
               <div className="compare-grid">
-                <div><small>{uiText("Код студента")}</small><pre>{test.answers?.code || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
+                <div><small>{uiText("Код студента")}</small><pre>{test.answers?.[itemKey(item)] || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
                 <div><small>{uiText("Эталонное решение")}</small><pre>{item.reference || '—'}</pre></div>
               </div>
               <div className="board-code"><small>{uiText("Проверка")}</small><pre>{check ? check.feedback || check.output || (check.passed ? tr(currentLocale(), "Все проверки пройдены.", "Toutes les vérifications sont réussies.", "كل الفحوصات نجحت.") : '—') : tr(currentLocale(), "Ещё не проверено.", "Pas encore vérifié.", "لسه ما اتفحص.")}</pre></div>
             </>
             : <div className="compare-grid">
-              <div><small>{uiText("Код студента")}</small><pre>{test.answers?.code || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
+              <div><small>{uiText("Код студента")}</small><pre>{test.answers?.[itemKey(item)] || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
               <div><small>{uiText("Проверка")}</small><pre>{check ? check.feedback || check.output || (check.passed ? tr(currentLocale(), "Все проверки пройдены.", "Toutes les vérifications sont réussies.", "كل الفحوصات نجحت.") : '—') : tr(currentLocale(), "Ещё не проверено.", "Pas encore vérifié.", "لسه ما اتفحص.")}</pre></div>
             </div>}
       </BoardItemBlock>
     })}
     {test.coverage && <CoverageTable coverage={test.coverage} answered={!!test.answers?.code?.trim()} />}
 
-    {test.score && <ScoreTable score={test.score} />}
-    <Runs runs={test.runs ?? []} language={test.language ?? items[0]?.language ?? 'JAVA'} />
+    {test.score && <ScoreTable items={items} score={test.score} />}
+    <Runs items={items} runs={test.runs ?? []} language={test.language ?? items[0]?.language ?? 'JAVA'} />
   </>
 }
 
@@ -1332,7 +1341,7 @@ function BoardSummary({ test, assess, saveGrade }: { test: BoardAdminTest; asses
       <p className="teacher-note"><Icon name="lock" size={14} />{uiText("Только для преподавателя — на экране у доски этого нет.")}</p>
     </>}
     {test.status === 'FINISHED' ? <>
-      <Assessment assessment={test.assessment} status={assessmentStatus} finished onAssess={assess} />
+      <Assessment items={test.items ?? []} assessment={test.assessment} status={assessmentStatus} finished onAssess={assess} />
       <GradeForm key={`${test.id}:${test.gradedAt ?? ''}:${test.finalGrade ?? ''}:${test.reportVisible !== false}`} test={test} onSave={saveGrade} />
     </> : <p className="muted small">{test.status === 'STARTED' ? uiText("Тест идёт — оценка LLM и итоговая оценка появятся, когда студент сдаст тест.") : SUMMARY_HINT}</p>}
   </aside>
@@ -1402,13 +1411,20 @@ function ParsonsReview({ item, placed, assembled }: { item: BoardAdminItem; plac
   </>
 }
 
-function ScoreTable({ score }: { score: BoardScore }) {
+function boardItemTitle(items: BoardAdminItem[], key: string) {
+  const index = items.findIndex(item => itemKey(item) === key)
+  if (index < 0) return key
+  const item = items[index]
+  return `${index + 1}. ${item.title || kindLabel(item.kind)}`
+}
+
+function ScoreTable({ score, items }: { items: BoardAdminItem[]; score: BoardScore }) {
   return <div className="board-score">
     <h3 className="card-title"><span className="chip-icon"><Icon name="target" size={16} /></span> {uiText("Баллы")}</h3>
     <div className="table-scroll"><table className="data-table board-score-table">
       <thead><tr><th className="text">{uiText("Задание")}</th><th>{uiText("Вес")}</th><th>{uiText("Оценка")}</th><th>{uiText("Баллы")}</th></tr></thead>
-      <tbody>{score.items.map(s => <tr key={s.kind}>
-        <td className="text">{KIND[s.kind] ? kindLabel(s.kind) : s.kind}</td>
+      <tbody>{score.items.map((s, i) => <tr key={s.itemKey ?? `${s.kind}:${i}`}>
+        <td className="text">{boardItemTitle(items, s.itemKey ?? s.kind)}</td>
         <td>{s.weight}</td>
         <td><span className={`check-tag ${s.score >= 1 ? 'ok' : s.score > 0 ? 'warn' : 'bad'}`}>{decimal(s.score)}</span></td>
         <td>{decimal(s.weight * s.score)}</td>
@@ -1419,19 +1435,19 @@ function ScoreTable({ score }: { score: BoardScore }) {
   </div>
 }
 
-function Runs({ runs, language }: { runs: BoardRun[]; language: CourseLanguage }) {
+function Runs({ runs, language, items }: { items: BoardAdminItem[]; runs: BoardRun[]; language: CourseLanguage }) {
   if (!runs.length) return <p className="muted small board-runs-none">{uiText("«Запустить» во время теста не нажимали.")}</p>
   return <details className="board-runs">
     <summary>{uiText("Запуски во время теста ·")} {runs.length}</summary>
     {runs.map((r, i) => <details key={i} className="board-run">
-      <summary><span className={`check-tag ${r.console.status === 'OK' ? 'ok' : 'bad'}`}>{r.console.status}</span> {uiText("запуск")} {i + 1}{r.item && KIND[r.item] && <span> · {kindLabel(r.item)}</span>}{(r.at ?? r.createdAt) && <span className="muted"> · {moscow(r.at ?? r.createdAt ?? '').time}</span>}</summary>
+      <summary><span className={`check-tag ${r.console.status === 'OK' ? 'ok' : 'bad'}`}>{r.console.status}</span> {uiText("запуск")} {i + 1}{r.item && <span> · {boardItemTitle(items, r.item)}</span>}{(r.at ?? r.createdAt) && <span className="muted"> · {moscow(r.at ?? r.createdAt ?? '').time}</span>}</summary>
       <pre>{r.code}</pre>
       <ConsolePanel run={r.console} origin="run" language={language} />
     </details>)}
   </details>
 }
 
-function Assessment({ assessment, status, finished, onAssess }: { assessment: BoardAssessment | null; status: BoardAssessment['status'] | null | undefined; finished: boolean; onAssess: () => Promise<void> }) {
+function Assessment({ items, assessment, status, finished, onAssess }: { items: BoardAdminItem[]; assessment: BoardAssessment | null; status: BoardAssessment['status'] | null | undefined; finished: boolean; onAssess: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const again = finished && <button type="button" className="ghost small-button" disabled={busy || status === 'PENDING'} onClick={async () => { setBusy(true); await onAssess(); setBusy(false) }}>
     {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" size={15} />}{uiText("Оценить заново")}</button>
@@ -1442,8 +1458,8 @@ function Assessment({ assessment, status, finished, onAssess }: { assessment: Bo
       : status === 'PENDING' ? <p className="loading-note"><span className="spinner" aria-hidden="true" /> {uiText("LLM разбирает ответы…")}</p>
         : status === 'DONE' && assessment ? <>
           {assessment.summary && <p className="board-assessment-summary">{assessment.summary}</p>}
-          {!!assessment.items?.length && <ul className="board-verdicts">{assessment.items.map(v => <li key={v.item}>
-            {KIND[v.item] ? kindLabel(v.item) : v.item} <span className={`board-verdict ${verdictTone(v.verdict)}`}>{v.verdict}</span></li>)}</ul>}
+          {!!assessment.items?.length && <ul className="board-verdicts">{assessment.items.map(v => <li key={v.itemKey ?? v.item}>
+            {boardItemTitle(items, v.itemKey ?? v.item)} <span className={`board-verdict ${verdictTone(v.verdict)}`}>{v.verdict}</span></li>)}</ul>}
           <p className="muted small">{uiText("Пояснения по каждому заданию — во вкладках заданий.")}</p>
           {questions.length > 0 && <div className="board-questions">
             <b><Icon name="chat" size={15} /> {uiText("Вопросы для устного разбора")}</b>
@@ -1455,6 +1471,49 @@ function Assessment({ assessment, status, finished, onAssess }: { assessment: Bo
   </div>
 }
 
+
+function AddBoardItem({ test, onAdded }: { test: BoardAdminTest; onAdded: (value: BoardAdminTest) => void }) {
+  const [open, setOpen] = useState(false)
+  const [topics, setTopics] = useState<{ code: string; title: string }[]>([])
+  const [topic, setTopic] = useState('')
+  const [kind, setKind] = useState<BoardItemKind>('code')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const t = (ru: string, fr: string, ar: string) => tr(currentLocale(), ru, fr, ar)
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    const query = new URLSearchParams({ group: test.group || NO_GROUP, language: test.language! })
+    api<{ topics: { code: string; title: string }[] }>(`/admin/board/topics?${query}`)
+      .then(value => { if (alive) setTopics(value.topics) })
+      .catch(e => { if (alive) setError(e.message) })
+    return () => { alive = false }
+  }, [open, test.group, test.language])
+  async function add(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      onAdded(await post<BoardAdminTest>(`/admin/board/tests/${test.id}/items`, { topic: topic || undefined, kind }))
+      setOpen(false)
+    } catch (e) { setError(e instanceof Error ? e.message : uiText('Не удалось добавить задачу')) }
+    finally { setBusy(false) }
+  }
+  const label = t('Добавить задачу', 'Ajouter un exercice', 'إضافة تمرين')
+  if (!open) return <button className="secondary small-button" type="button" onClick={() => { setError(''); setTopic(''); setOpen(true) }}><Icon name="plus" size={15} />{label}</button>
+  return <form className="board-action-confirm" onSubmit={add}>
+    <label>{uiText('Тема')}<select value={topic} onChange={e => setTopic(e.target.value)}>
+      <option value="">{t('Как при вызове к доске', 'Comme lors de la convocation', 'كما في الاستدعاء إلى السبورة')}</option>
+      {topics.map(x => <option key={x.code} value={x.code}>{x.title}</option>)}
+    </select></label>
+    <label>{uiText('Формат')}<select value={kind} onChange={e => setKind(e.target.value as BoardItemKind)}>
+      {KINDS.map(k => <option key={k} value={k}>{kindLabel(k)}</option>)}
+    </select></label>
+    {error && <p role="alert">{error}</p>}
+    <div className="board-actions"><button className="primary small-button" disabled={busy}>{label}</button>
+      <button className="ghost small-button" type="button" disabled={busy} onClick={() => setOpen(false)}>{uiText('Отмена')}</button></div>
+  </form>
+}
 
 function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, register, onSaved }: {
   id: Id; anchor: RefObject<HTMLDivElement | null>; request: Request; busy: string | null; onAct: (act: Act, test: BoardTestSummary) => void
@@ -1489,9 +1548,9 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
     toast({ tone: 'info', icon: 'award', title: finalGrade ? tr(currentLocale(), `Оценка ${finalGrade} сохранена`, `Note ${finalGrade} enregistrée`, `تم حفظ الدرجة ${finalGrade}`) : tr(currentLocale(), "Оценка снята", "Note retirée", "الدرجة اتشالت"), text: tr(currentLocale(), `${value.displayName} · студент увидит её во вкладке «Оценки и план»`, `${value.displayName} · l’étudiant la verra dans « Notes et plan »`, `${value.displayName} · الطالب حيشوفها في «الدرجات والخطة»`) })
     return true
   }
-  async function replace(kind: BoardItemKind) {
+  async function replace(key: string, kind: BoardItemKind) {
     if (!test) return false
-    const value = await request(() => post<BoardAdminTest>(`/admin/board/tests/${test.id}/items/${kind}/replace`))
+    const value = await request(() => post<BoardAdminTest>(`/admin/board/tests/${test.id}/items/${encodeURIComponent(key)}/replace`))
     if (!value) return false
     setTest(value)
     toast({ tone: 'info', icon: 'refresh', title: tr(currentLocale(), `Задание заменено: ${kindLabel(kind)}`, `Exercice remplacé : ${kindLabel(kind)}`, `التمرين اتبدل: ${kindLabel(kind)}`), text: tr(currentLocale(), `${value.displayName} увидит новое задание, таймер идёт дальше`, `${value.displayName} verra le nouvel exercice, le chronomètre continue`, `${value.displayName} حيشوف التمرين الجديد، والعداد مستمر`) })
@@ -1519,6 +1578,7 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
         </div>
         {live(test) && <div className="board-detail-live"><Countdown test={test} now={now} /></div>}
         <BoardActions test={test} busy={busy} onAct={onAct} onEdit={onEdit} />
+        {test.status === 'STARTED' && ms(test.endsAt) > (test.pausedAt ? ms(test.pausedAt) : now) && !isAttestation(test) && test.language && <AddBoardItem test={test} onAdded={value => { setTest(value); onSaved() }} />}
 
         {test.status === 'CALLED' || test.status === 'CANCELLED' || test.status === 'EXPIRED'
           ? <p className="muted">{test.status === 'CALLED' ? (isAttestation(test) ? uiText("Студент ещё не начал аттестацию: задача выбирается, когда он нажмёт «Начать аттестацию».") : uiText("Студент ещё не начал тест: задания выбираются, когда он нажмёт «Начать тест»."))

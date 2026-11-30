@@ -114,8 +114,11 @@ record BoardAssessmentRequest(Language language, String skillCode, List<Item> it
     record Item(
             String kind, String title, String statement, int weight, List<String> lines, String extraLine,
             String program, String bugDescription,
-            String answer, boolean passed, String checkOutput
+            String answer, boolean passed, String checkOutput, String itemKey
     ) {
+        Item(String kind, String title, String statement, int weight, List<String> lines, String extraLine, String program, String bugDescription, String answer, boolean passed, String checkOutput) {
+            this(kind, title, statement, weight, lines, extraLine, program, bugDescription, answer, passed, checkOutput, kind);
+        }
         Item {
             lines = lines == null ? List.of() : List.copyOf(lines);
         }

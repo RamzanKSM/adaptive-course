@@ -1711,6 +1711,12 @@ public class ApiController {
         return boardTests.editCall(id, b);
     }
 
+    @PostMapping("/admin/board/tests/{id}/items")
+    public Map<String, Object> addBoardItem(@PathVariable long id, @RequestBody(required = false) Map<String, Object> b, HttpServletRequest r) {
+        admin(r);
+        return boardTests.addItem(id, b);
+    }
+
     @PostMapping("/admin/board/tests/{id}/items/{kind}/replace")
     public Map<String, Object> replaceBoardItem(@PathVariable long id, @PathVariable String kind, HttpServletRequest r) {
         admin(r);

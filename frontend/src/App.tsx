@@ -2,7 +2,7 @@ import { uiText } from './uiText'
 import { createContext, CSSProperties, FormEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import CodeMirror from '@uiw/react-codemirror'
-import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
+import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown, TaskStatement } from './editor'
 import { api, ApiError, humanize, onUnauthorized, patch, post, remove, stationToken } from './api'
 import { achievements, commonAchievements, experience, skillState, type SkillState, ITERATIONS, iterationTasks, parseDate, skillClosed, skillPercent, skillStarted, streak, XP } from './game'
 import { Burst, Icon, initials, Ring, ToastProvider, useCountUp, useToast } from './fx'
@@ -840,7 +840,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
     {task.redo && <p className="redo-note"><Icon name="refresh" size={15} /> {uiText("Преподаватель попросил решить эту задачу заново — прежнее решение не засчитано.")}</p>}
     <h2 className="title">{task.integrative && <span className="integ-chip"><Icon name="target" size={13} /> {uiText("Комплексная задача")}</span>}{task.title}</h2>
     {task.integrative && <p className="integ-note">{uiText("Тема урока вместе с тем, что ты уже прошёл, — как на аттестации")}</p>}
-    <Markdown>{statement}</Markdown>
+    <TaskStatement>{statement}</TaskStatement>
     {hintHidden && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
     {restored && !passed && <p className="draft-note" role="status"><Icon name="refresh" size={15} /><span>{uiText("Восстановлен твой код — он сохранился в этом браузере.")}</span>
       <button type="button" className="ghost small-button" onClick={() => { if (window.confirm(tr(currentLocale(), "Вернуть начальный код задачи? Твой код будет удалён.", "Restaurer le code initial ? Ton code sera supprimé.", "ترجع الكود المبدئي؟ الكود الحالي حيتحذف."))) onStartOver() }}>{uiText("Начать заново")}</button></p>}
@@ -907,12 +907,24 @@ function ReviewVerdict({ review }: { review: Review }) {
 
 type ChatState = { messages: ChatMessage[]; llm: LlmStatus; quota?: ChatQuota }
 
+const HELP_REQUESTS = [
+  ['Помоги, пожалуйста, я почти сдался!', 'Aide-moi, s’il te plaît, je suis presque prêt à abandonner !', 'ساعدني بالله، أنا قربت أستسلم!'],
+  ['Ты мне поможешь или я пойду спрошу у Gemini?', 'Tu m’aides ou je vais demander à Gemini ?', 'حتساعدني ولا أمشي أسأل Gemini؟'],
+  ['Кажется, мой код знает что-то, чего не знаю я. Подскажешь?', 'Mon code sait quelque chose que j’ignore. Un indice ?', 'شكلي الكود عارف حاجة أنا ما عارفها. تديني تلميح؟'],
+  ['Моя программа и я немного запутались. Поможешь найти дорогу?', 'Mon programme et moi sommes un peu perdus. Tu nous guides ?', 'أنا وبرنامجي تهنا شوية. تورينا الطريق؟'],
+  ['Кажется, ошибка играет со мной в прятки. Дай подсказку!', 'L’erreur joue à cache-cache avec moi. Un indice !', 'الخطأ شكله بلعب معاي غماية. اديني تلميح!'],
+  ['Я смотрю на код, а код смотрит на меня. Что дальше?', 'Je regarde le code et il me regarde. On fait quoi ?', 'أنا بتفرج على الكود وهو بتفرج عليّ. أعمل شنو؟'],
+  ['Мозг ушёл на перерыв. Поможешь с первым шагом?', 'Mon cerveau est en pause. Tu m’aides à faire le premier pas ?', 'مخي مشى استراحة. تساعدني بالخطوة الأولى؟'],
+  ['Можно маленькую подсказку? Обещаю подумать сам!', 'Un petit indice ? Promis, je réfléchis moi-même !', 'ممكن تلميح صغير؟ بوعدك أفكر بنفسي!'],
+] as const
+
 /** lockedUntil — a practice's timer runs until then (client clock): the composer gives way to «Помощник откроется, когда выйдет время». */
 function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, lockedUntil }: { llm?: LlmStatus; request: Request; taskId?: Id; sourceCode?: string; consoleOutput?: string; prefill?: { text: string; nonce: number }; lockedUntil?: number | null }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]); const [text, setText] = useState(''); const [status, setStatus] = useState<LlmStatus | undefined>(llm); const [sending, setSending] = useState(false)
   /** The server still holds the assistant for a practice (its clock is ahead of this one): its message, the question stays in the box. */
   const [held, setHeld] = useState('')
   const composer = useRef<HTMLTextAreaElement>(null)
+  const previousHelpRequest = useRef<number | null>(null)
   // A question prepared from a rejected check; the student can edit it before sending.
   useEffect(() => { if (prefill) { setText(prefill.text); composer.current?.focus() } }, [prefill])
   const listRef = useRef<HTMLDivElement>(null)
@@ -932,11 +944,13 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
     return () => clearTimeout(timer)
   }, [quota?.retryAfterSeconds, sync])
   useEffect(() => { const list = listRef.current; if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }) }, [messages, sending])
-  async function send(e?: FormEvent) {
-    e?.preventDefault()
-    const content = text.trim(); if (!content || sending) return
+  async function send(content: string, fromComposer: boolean) {
+    content = content.trim(); if (!content || sending || !status?.available || quota?.retryAfterSeconds || lockedUntil != null) return
+    const localId = `local-${Date.now()}`
+    const matchesQuestion = (m: ChatMessage) => m.role === 'STUDENT' && m.content === content
+    const previousCount = messages.filter(matchesQuestion).length
     setSending(true)
-    setMessages(m => [...m, { id: `local-${Date.now()}`, role: 'STUDENT', content, createdAt: new Date().toISOString() }]); setText('')
+    setMessages(m => [...m, { id: localId, role: 'STUDENT', content, createdAt: new Date().toISOString() }]); if (fromComposer) setText('')
     const body = taskId !== undefined ? { content, taskId, sourceCode, consoleOutput } : { content }
     const hold = { message: '' }
     const result = await request(() => post<{ message: ChatMessage; llm?: LlmStatus; quota?: ChatQuota }>(withCourse('/chat', course.id), body)
@@ -945,22 +959,30 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
     setHeld(hold.message)
     if (hold.message) {
       // Not stored: the question goes back to the box, to send once the time is up.
-      setMessages(m => m.filter(x => !(typeof x.id === 'string' && x.id.startsWith('local-')))); setText(t => t || content)
+      setMessages(m => m.filter(x => x.id !== localId)); if (fromComposer) setText(t => t || content)
     } else if (result) {
       setMessages(m => [...m, result.message]); if (result.llm) setStatus(result.llm); if (result.quota) setQuota(result.quota)
     } else {
       // The server may or may not have stored the question; resync and give the text back if it was lost.
       const synced = await sync()
-      const stored = synced?.messages.some(m => m.role === 'STUDENT' && m.content === content)
-      if (!stored) { setMessages(m => m.filter(x => !(typeof x.id === 'string' && x.id.startsWith('local-')))); setText(t => t || content) }
+      const stored = synced && synced.messages.filter(matchesQuestion).length > previousCount
+      if (!stored) { setMessages(m => m.filter(x => x.id !== localId)); if (fromComposer) setText(t => t || content) }
     }
     setSending(false)
   }
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text, true) } }
   const unavailable = status && !status.available ? humanize(status.reason) || tr(currentLocale(), "Помощник временно недоступен.", "L’assistant est temporairement indisponible.", "المساعد غير متاح مؤقتاً.") : ''
   const limited = !!quota?.retryAfterSeconds
   const left = quota?.hourLimit ? Math.max(0, quota.hourLimit - quota.hourUsed) : null
   const locked = lockedUntil != null
+  function askForHelp() {
+    const previous = previousHelpRequest.current
+    let index = Math.floor(Math.random() * (previous === null ? HELP_REQUESTS.length : HELP_REQUESTS.length - 1))
+    if (previous !== null && index >= previous) index++
+    previousHelpRequest.current = index
+    const [ru, fr, ar] = HELP_REQUESTS[index]
+    send(tr(currentLocale(), ru, fr, ar), false)
+  }
   return <aside className="card chat">
     <div className="chat-head">
       <span className="bot-avatar" aria-hidden="true"><Icon name="sparkle" size={18} /></span>
@@ -973,8 +995,9 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
     </div>
     {unavailable ? <p className="muted small chat-off">{unavailable}</p>
       : locked ? <p className="chat-off practice-lock"><Icon name="lock" size={15} /><span>{uiText("Помощник откроется, когда выйдет время — через")} <PracticeClock endsAt={lockedUntil} /></span></p>
-      : <form onSubmit={send} className="composer">
+      : <form onSubmit={e => { e.preventDefault(); send(text, true) }} className="composer">
       {taskId !== undefined && <p className="chat-code-note"><Icon name="code" size={13} /> {uiText("Помощник видит текущий код из редактора")}</p>}
+      {taskId !== undefined && <button type="button" className="ghost small-button" disabled={sending || limited || !status?.available} onClick={askForHelp}><Icon name="sparkle" size={15} /> {tr(currentLocale(), 'Попросить помощь', 'Demander de l’aide', 'أطلب مساعدة')}</button>}
       <div className="composer-row">
         <textarea ref={composer} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder={limited ? tr(currentLocale(), 'Лимит сообщений исчерпан', 'Limite de messages atteinte', 'وصلت حد الرسائل') : tr(currentLocale(), 'Опиши, где возникло затруднение…', 'Décris ce qui te pose problème…', 'اشرح وين واجهتك الصعوبة…')} aria-label={tr(currentLocale(), 'Ваш вопрос учебному помощнику', 'Votre question à l’assistant', 'سؤالك للمساعد')} rows={2} disabled={limited} />
         <button className="primary icon-only" disabled={sending || !text.trim() || limited} aria-label={uiText("Отправить")} title={uiText("Отправить (Ctrl+Enter)")}>{sending ? <Spinner /> : <Icon name="send" />}</button>

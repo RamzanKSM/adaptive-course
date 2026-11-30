@@ -1,5 +1,7 @@
 /* Rendered Markdown (explanations, task statements, chat) and the Java editor. */
 .markdown { min-width: 0; }
+.task-statement-copy { margin-top: 12px; }
+.task-statement-status { display: inline-block; margin-inline-start: 10px; font-size: .85em; }
 .markdown > :first-child, .question-prompt > :first-child { margin-top: 0; }
 .markdown > :last-child, .question-prompt > :last-child { margin-bottom: 0; }
 .markdown p, .markdown ul, .markdown ol { margin: 10px 0; }

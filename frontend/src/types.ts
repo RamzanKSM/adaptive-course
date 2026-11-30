@@ -171,11 +171,11 @@ export type BoardFormat = 'TEST' | 'ATTESTATION'
 export interface BoardLine { id: string; text: string }
 /** One item of the student's view; never the solution order, which line is extra, the reference or the bug description. */
 export type BoardStudentItem =
-  | { kind: 'parsons'; title: string; statement: string; language: CourseLanguage; before: string; after: string; lines: BoardLine[]; extraLines: number }
-  | { kind: 'fix'; title: string; statement: string; language: CourseLanguage; program: string }
-  | { kind: 'code'; title: string; statement: string; language: CourseLanguage; starterCode?: string | null; bankTask?: boolean }
+  | { itemKey?: string; kind: 'parsons'; title: string; statement: string; language: CourseLanguage; before: string; after: string; lines: BoardLine[]; extraLines: number }
+  | { itemKey?: string; kind: 'fix'; title: string; statement: string; language: CourseLanguage; program: string }
+  | { itemKey?: string; kind: 'code'; title: string; statement: string; language: CourseLanguage; starterCode?: string | null; bankTask?: boolean }
 /** Only the chosen kinds: code/fix — the program text, parsons — ids of the placed lines in the student's order. */
-export interface BoardAnswers { code?: string | null; fix?: string | null; parsons?: string[] | null }
+export interface BoardAnswers { [key: string]: string | string[] | null | undefined; code?: string | null; fix?: string | null; parsons?: string[] | null }
 /** The student's view: never the checks, scores, grades or the assessment. now — the server clock. */
 export interface BoardStudentTest {
   id: Id; status: BoardStatus; startedAt: string; endsAt: string; pausedAt?: string | null; now: string; durationSeconds?: number | null
@@ -224,7 +224,7 @@ export interface BoardSettings { studentStart: boolean; attestationPlanDate?: st
 /** The student's own board grades in «Оценки и план»: Moscow date, the teacher's final grade and comment. */
 /** One item of the report a student sees for a graded test (when the teacher shows it): never the reference or the scores. */
 export interface BoardReportItem {
-  kind: BoardItemKind; title: string | null; statement: string | null; language: CourseLanguage; answer: string | null
+  itemKey?: string; kind: BoardItemKind; title: string | null; statement: string | null; language: CourseLanguage; answer: string | null
   verdict: 'верно' | 'частично верно' | 'неверно'; passed: boolean; check: string | null; extraUsed: boolean | null
 }
 export interface BoardStudentGrade { id: Id; date: string; grade: BoardGrade; comment: string | null; report: BoardReportItem[] | null; format?: BoardFormat }
@@ -258,7 +258,7 @@ export interface BoardOverview { group: string; language: CourseLanguage; member
 /** An item with full data: parsons — before/after, lines, solution (ids in the reference order), extraLineId, reference;
  *  fix — program (the buggy one), bugDescription, reference; code — statement and starter. */
 export interface BoardAdminItem {
-  kind: BoardItemKind; language?: CourseLanguage; title?: string | null; statement?: string | null; starterCode?: string | null
+  itemKey?: string; kind: BoardItemKind; language?: CourseLanguage; title?: string | null; statement?: string | null; starterCode?: string | null
   program?: string | null; bugDescription?: string | null; reference?: string | null
   before?: string | null; after?: string | null; lines?: BoardLine[] | null; solution?: string[] | null; extraLineId?: string | null
   taskId?: Id | null; externalKey?: string | null; skillCode?: string | null; skillTitle?: string | null; difficulty?: number | null
@@ -270,24 +270,24 @@ export interface BoardAdminItem {
   attestation?: boolean; covers?: number | null; coversTitle?: string | null; planTopics?: number | null
 }
 /** The check of one item; program — the assembled program of parsons. */
-export interface BoardCheck { kind?: BoardItemKind; passed: Flag; output?: string | null; outcome?: string | null; feedback?: string | null; console?: ConsoleRun | null; unavailable?: Flag | null; program?: string | null }
-export interface BoardRun { at?: string | null; createdAt?: string | null; item?: BoardItemKind | null; code: string; console: ConsoleRun }
+export interface BoardCheck { itemKey?: string; kind?: BoardItemKind; passed: Flag; output?: string | null; outcome?: string | null; feedback?: string | null; console?: ConsoleRun | null; unavailable?: Flag | null; program?: string | null }
+export interface BoardRun { at?: string | null; createdAt?: string | null; item?: string | null; code: string; console: ConsoleRun }
 export type BoardVerdict = 'верно' | 'частично верно' | 'неверно'
 export interface BoardAssessment {
   status: AssessmentStatus; summary?: string | null; error?: string | null
-  items?: { item: BoardItemKind; verdict: BoardVerdict | string; explanation: string }[] | null
+  items?: { item: string; itemKey?: string; verdict: BoardVerdict | string; explanation: string }[] | null
   /** 1–2 short questions to ask the student aloud (teacher-only). */
   questions?: string[] | null
   /** The LLM's draft of the comment for the student; the student sees only what the teacher saves. */
   studentComment?: string | null
 }
 /** score per item: 1 passed, 0.5 «частично верно» by the LLM, 0 otherwise; points = Σ weight × score. */
-export interface BoardScore { items: { kind: BoardItemKind; weight: number; score: number }[]; points: number; max: number; percent: number }
+export interface BoardScore { items: { itemKey?: string; kind: BoardItemKind; weight: number; score: number }[]; points: number; max: number; percent: number }
 export interface BoardAdminTest extends BoardTestSummary {
   login?: string; group?: string | null; language?: CourseLanguage
   items: BoardAdminItem[] | null; answers: BoardAnswers | null
   /** Aligned with items, or keyed by kind. */
-  results: BoardCheck[] | Partial<Record<BoardItemKind, BoardCheck>> | null
+  results: BoardCheck[] | Record<string, BoardCheck> | null
   runs: BoardRun[] | null; score?: BoardScore | null
   paceStatus: SessionStatus | null; ruleGrade: BoardGrade | null
   /** A student ahead of the minimum: every item from the minimum right → at least `grade`; met — null until checked; null — does not apply. */
