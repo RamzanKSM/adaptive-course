@@ -6,6 +6,8 @@ import { CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObjec
 import CodeMirror from '@uiw/react-codemirror'
 import { api, ApiError, patch, post, remove, setStationToken, stationToken } from './api'
 import { ConsolePanel } from './console'
+import { checkCodeStyle } from './codeStyle'
+import { CodeStyleWarnings } from './CodeStyleWarnings'
 import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
@@ -212,7 +214,11 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     const answer = answers[itemKey(item)]
     return item.kind === 'parsons' ? Array.isArray(answer) && answer.length > 0 : answer !== (item.kind === 'fix' ? item.program : starterOf(item))
   }
-  const setAnswer = (key: string, value: string | string[]) => { setAnswers(current => ({ ...current, [key]: value })); edited(key) }
+  const setAnswer = (key: string, value: string | string[]) => {
+    setAnswers(current => ({ ...current, [key]: value }))
+    setStyleRuns(current => { const next = { ...current }; delete next[key]; return next })
+    edited(key)
+  }
   const [step, setStep] = useState(0)
   const active = items[Math.min(step, items.length - 1)]
 
@@ -223,6 +229,8 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const over = !test.pausedAt && left <= 0
   const [finishing, setFinishing] = useState(false)
   const [finishRevision, setFinishRevision] = useState<number | null>(null)
+  const [finishStyle, setFinishStyle] = useState<{ key: string; title: string; warnings: ReturnType<typeof checkCodeStyle> }[]>([])
+  const [styleRuns, setStyleRuns] = useState<Record<string, { source: string; warnings: ReturnType<typeof checkCodeStyle> }>>({})
   const [error, setError] = useState('')
   const locked = over || finishing || !!test.pausedAt
   const done = useRef(false)
@@ -276,11 +284,13 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const [stdin, setStdin] = useState('')
   const [runs, setRuns] = useState<Record<string, { console: ConsoleRun; n: number }>>({})
   const [running, setRunning] = useState<string | null>(null)
-  async function runItem(item: string, text: string) {
-    setRunning(item); setError('')
+  async function runItem(item: FixItem | CodeItem, text: string) {
+    const key = itemKey(item)
+    setStyleRuns(current => ({ ...current, [key]: { source: text, warnings: checkCodeStyle(item.language, text) } }))
+    setRunning(key); setError('')
     try {
-      const result = await send<{ console: ConsoleRun }>('run', 'POST', { item, code: text, revision: revision.current, stdin })
-      setRuns(r => ({ ...r, [item]: { console: result.console, n: (r[item]?.n ?? 0) + 1 } }))
+      const result = await send<{ console: ConsoleRun }>('run', 'POST', { item: key, code: text, revision: revision.current, stdin })
+      setRuns(r => ({ ...r, [key]: { console: result.console, n: (r[key]?.n ?? 0) + 1 } }))
     }
     catch (e) { setError(e instanceof Error ? e.message : tr(currentLocale(), "Не удалось запустить программу", "Impossible d’exécuter le programme", "تعذر تشغيل البرنامج")) }
     finally { setRunning(null) }
@@ -294,6 +304,8 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     if (next === revision.current || !test.items?.length) return
     revision.current = next
     setFinishRevision(null)
+    setFinishStyle([])
+    setStyleRuns({})
     const before = new Map(items.map(i => [itemKey(i), JSON.stringify(i)]))
     const replacedItems = test.items.filter(i => before.has(itemKey(i)) && before.get(itemKey(i)) !== JSON.stringify(i))
     const added = test.items.filter(i => !before.has(itemKey(i)))
@@ -352,7 +364,15 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
       </div>
       <div className="board-bar-actions">
         <SaveBadge state={locked ? 'saved' : save} />
-        <button type="button" className="primary" disabled={locked} onClick={() => setFinishRevision(revision.current)}><Icon name="flag" size={18} /> {finishText}</button>
+        <button type="button" className="primary" disabled={locked} onClick={() => {
+          setFinishStyle(items.flatMap((item, index) => {
+            const source = answers[itemKey(item)]
+            if (item.kind === 'parsons' || typeof source !== 'string' || !touched(item)) return []
+            const warnings = checkCodeStyle(item.language, source)
+            return warnings.length ? [{ key: itemKey(item), title: `${index + 1}. ${item.title || kindLabel(item.kind)}`, warnings }] : []
+          }))
+          setFinishRevision(revision.current)
+        }}><Icon name="flag" size={18} /> {finishText}</button>
       </div>
     </header>
     {error && <p className="board-error" role="alert">{error}</p>}
@@ -373,11 +393,12 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
             : <>
               <div className="board-task">{head}</div>
               <div className="board-work">
-                {toolbar(item, <button type="button" className="ghost board-run-button" disabled={locked || running !== null || !(typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '').trim()} onClick={() => runItem(itemKey(item), typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '')}>
+                {toolbar(item, <button type="button" className="ghost board-run-button" disabled={locked || running !== null || !(typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '').trim()} onClick={() => runItem(item, typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '')}>
                   {running === itemKey(item) ? <><span className="spinner" aria-hidden="true" /> {uiText("Запускаем…")}</> : <><Icon name="terminal" size={18} /> {uiText("Запустить")}</>}</button>)}
                 <CodeMirror className="code-editor board-editor" value={typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : ''} extensions={EDITOR_EXTENSIONS[item.language]} editable={!locked} readOnly={locked}
                   onChange={value => setAnswer(itemKey(item), value)}
                   aria-label={item.kind === 'fix' ? tr(currentLocale(), `Программа с ошибкой на ${courseTitle(item.language)}`, `Programme erroné en ${courseTitle(item.language)}`, `برنامج فيه خطأ بلغة ${courseTitle(item.language)}`) : tr(currentLocale(), `Редактор решения на ${courseTitle(item.language)}`, `Éditeur de solution ${courseTitle(item.language)}`, `محرر الحل بلغة ${courseTitle(item.language)}`)} />
+                {styleRuns[itemKey(item)]?.source === answers[itemKey(item)] && <CodeStyleWarnings warnings={styleRuns[itemKey(item)].warnings} />}
                 {item.kind === 'code' && item.bankTask && <label>{tr(currentLocale(), "Входные данные", "Données d’entrée", "بيانات الإدخال")}<textarea rows={3} maxLength={10000} disabled={locked} value={stdin} onChange={e => setStdin(e.target.value)} /></label>}
                 {runs[itemKey(item)] && <ConsolePanel key={runs[itemKey(item)]!.n} run={runs[itemKey(item)]!.console} origin="run" language={item.language} />}
               </div>
@@ -390,10 +411,11 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
       })}
     </div>
     {finishRevision !== null && finishRevision === (test.revision ?? 0) && !locked && <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-confirm-title">
-      <div className="board-call">
+      <div className="board-call board-finish-confirm">
         <h2 id="board-confirm-title" className="title">{finishText}?</h2>
         <p>{attest ? uiText("Работа отправится преподавателю, изменить её") : uiText("Ответы отправятся преподавателю, изменить их")} {uiText("будет нельзя. Осталось")} {clock(left)}.</p>
         {items.some(i => !touched(i)) && <p className="board-confirm-warn">{uiText("Не начато:")} {items.filter(i => !touched(i)).map(i => `«${kindLabel(i.kind)}»`).join(', ')}.</p>}
+        {finishStyle.length > 0 && <div className="board-finish-style">{finishStyle.map(({ key, title, warnings }) => <div key={key}><b>{title}</b><CodeStyleWarnings warnings={warnings} /></div>)}</div>}
         <div className="board-confirm-actions">
           <button type="button" className="ghost big" onClick={() => setFinishRevision(null)} autoFocus>{attest ? uiText("Продолжить") : uiText("Продолжить тест")}</button>
           <button type="button" className="primary big" onClick={() => finish(finishRevision)}>{attest ? uiText("Сдать") : uiText("Завершить")}</button>

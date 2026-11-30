@@ -1,0 +1,16 @@
+.code-style-warnings {
+  margin: 0.9rem 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid #d7dfe8;
+  border-radius: 0.75rem;
+  background: #f5f8fb;
+  color: #334155;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.code-style-warnings strong { color: #24364b; }
+.code-style-warnings p { margin: 0.25rem 0; }
+.code-style-warnings ul { margin: 0.4rem 0 0; padding-inline-start: 1.25rem; }
+.code-style-warnings li + li { margin-top: 0.2rem; }
+.code-style-warnings li span { font-weight: 700; }

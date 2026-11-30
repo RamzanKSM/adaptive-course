@@ -9,3 +9,6 @@
 .board-draft-tools-body .small-button { justify-self: start; margin: 0; }
 .board-draft-tools-body p { margin: 0; }
 .board-draft-proposal { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: var(--surface-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.board-call.board-finish-confirm { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.board-finish-style { width: 100%; max-height: min(35dvh, 18rem); overflow-y: auto; text-align: start; }
+.board-work > .code-style-warnings { flex: 0 1 auto; max-height: min(22dvh, 12rem); overflow-y: auto; margin: 0; }

@@ -1,4 +1,6 @@
 import { uiText } from './uiText'
+import { checkCodeStyle, type StyleWarning } from './codeStyle'
+import { CodeStyleWarnings } from './CodeStyleWarnings'
 import { lessonEditActivity } from './lessonEditActivity'
 import { createContext, CSSProperties, FormEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
@@ -817,6 +819,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
 }) {
   // Hard tasks read their input: the student types it here to try the program with «Запустить».
   const [stdin, setStdin] = useState('')
+  const [styleCheck, setStyleCheck] = useState<{ code: string; warnings: StyleWarning[] } | null>(null)
   const [attempt, setAttempt] = useState<Attempt | null>(null); const [sending, setSending] = useState(false); const [tries, setTries] = useState(0)
   const [running, setRunning] = useState(false); const [runs, setRuns] = useState(0)
   const resultRef = useRef<HTMLDivElement>(null)
@@ -827,6 +830,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
   // Snapshot the step on mount: after the iteration closes the server resets successes to 0, but this task still was step 3 of 3.
   const [step] = useState(() => { const completed = skillProgress?.completedIterations ?? 0; return { done: Math.min(skillProgress?.iterationSuccesses ?? 0, iterationTasks(completed) - 1), iteration: Math.min(completed + 1, ITERATIONS) } })
   async function submit() {
+    setStyleCheck({ code, warnings: checkCodeStyle(course.id, code) })
     setSending(true)
     const result = await request(() => post<Attempt & { progress?: SkillProgress[] }>('/attempts', { taskId: task.id, sourceCode: code }))
     setSending(false); activity(!!result)
@@ -842,6 +846,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
    * The failed check's verdict belongs to the code as it was then; after a run of the edited code it would only confuse.
    */
   async function run() {
+    setStyleCheck({ code, warnings: checkCodeStyle(course.id, code) })
     setRunning(true)
     const result = await request(() => post<{ console: ConsoleRun }>(withCourse('/run', course.id), task.hard ? { sourceCode: code, stdin } : { sourceCode: code }))
     setRunning(false); activity(!!result)
@@ -869,7 +874,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
     {hintHidden && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
     {restored && !passed && <p className="draft-note" role="status"><Icon name="refresh" size={15} /><span>{uiText("Восстановлен твой код — он сохранился в этом браузере.")}</span>
       <button type="button" className="ghost small-button" onClick={() => { if (window.confirm(tr(currentLocale(), "Вернуть начальный код задачи? Твой код будет удалён.", "Restaurer le code initial ? Ton code sera supprimé.", "ترجع الكود المبدئي؟ الكود الحالي حيتحذف."))) onStartOver() }}>{uiText("Начать заново")}</button></p>}
-    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { onCodeChange(value); editActivity() }} editable={!passed} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
+    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { setStyleCheck(null); onCodeChange(value); editActivity() }} editable={!passed} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
     {task.hard && !passed && <label className="stdin-field">
       <span>{uiText("Входные данные для «Запустить»")}</span>
       <textarea value={stdin} onChange={e => setStdin(e.target.value)} rows={3} spellCheck={false} placeholder="Например, ввод из примера в условии" />
@@ -883,6 +888,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
         </>}
       {tries > 0 && !passed && <span className="muted small">{uiText("Попытка")} {tries}</span>}
     </div>
+    <CodeStyleWarnings warnings={styleCheck?.code === code ? styleCheck.warnings : []} />
     {attempt && <div ref={resultRef} key={tries} className={`result ${passed ? 'success' : 'failed'}`} role="status">
       {passed && <Burst trigger={tries} />}
       <div className="result-head">
