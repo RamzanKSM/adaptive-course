@@ -1,8 +1,9 @@
 import { uiText } from './uiText'
+import { lessonEditActivity } from './lessonEditActivity'
 import { createContext, CSSProperties, FormEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import CodeMirror from '@uiw/react-codemirror'
-import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown, TaskStatement } from './editor'
+import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { api, ApiError, humanize, onUnauthorized, patch, post, remove, stationToken } from './api'
 import { achievements, commonAchievements, experience, skillState, type SkillState, ITERATIONS, iterationTasks, parseDate, skillClosed, skillPercent, skillStarted, streak, XP } from './game'
 import { Burst, Icon, initials, Ring, ToastProvider, useCountUp, useToast } from './fx'
@@ -50,6 +51,7 @@ const CourseContext = createContext<Course>(COURSES.JAVA)
 const useCourse = () => useContext(CourseContext)
 /** Reports a run, submission or chat message to the lesson page: success restarts the inactivity countdown, a failure re-checks the lesson. */
 const LessonActivity = createContext<(ok: boolean) => void>(() => {})
+const LessonEdit = createContext<() => void>(() => {})
 const IDLE_WARNING_MS = 3 * 60_000, IDLE_GRACE_MS = 70_000, IDLE_TICK_MS = 10_000
 type LessonEnd = { reason: Lesson['finishReason']; minutes: number }
 const lessonEndText = ({ reason, minutes }: LessonEnd) => {
@@ -465,6 +467,28 @@ function StudentPage({ request }: { request: Request }) {
     if (Date.now() < deadline.current - IDLE_WARNING_MS) { warned.current = false; setIdleWarning(false) }
   }, [openId, course.id, load, lessonEnded, armIdle])
   const activity = useCallback((ok: boolean) => { if (ok) touch(); else recheck() }, [touch, recheck])
+  // Edits are sent immediately, then at most once per minute while typing. A pending final edit gets one trailing send.
+  // Abort and discard pending work as soon as the lesson/course changes or the page is unmounted.
+  const editHandler = useRef<() => void>(() => {})
+  useEffect(() => {
+    if (openId === null) { editHandler.current = () => {}; return }
+    let active = true
+    const controllers = new Set<AbortController>()
+    const edits = lessonEditActivity(() => {
+      const controller = new AbortController(); controllers.add(controller)
+      api<{ lastActivityAt: string }>(withCourse(`/lessons/${openId}/activity`, course.id), { method: 'POST', signal: controller.signal })
+        .then(result => {
+          if (!active || !idleMs.current) return
+          const at = parseDate(result.lastActivityAt).getTime()
+          if (!Number.isNaN(at)) deadline.current = Math.max(deadline.current, at + idleMs.current)
+          if (Date.now() < deadline.current - IDLE_WARNING_MS) { warned.current = false; setIdleWarning(false) }
+        }, () => { if (active && !controller.signal.aborted) void recheck() })
+        .finally(() => controllers.delete(controller))
+    })
+    editHandler.current = edits.edit
+    return () => { active = false; editHandler.current = () => {}; edits.stop(); controllers.forEach(c => c.abort()) }
+  }, [openId, course.id, recheck])
+  const editActivity = useCallback(() => editHandler.current(), [])
   // One timer per open lesson: the warning 3 minutes before the deadline, the re-check after it. Hidden tabs throttle timers, so waking up checks at once.
   useEffect(() => {
     if (openId === null) return
@@ -519,7 +543,7 @@ function StudentPage({ request }: { request: Request }) {
       {STUDENT_TABS.map(t => <button key={t.id} role="tab" aria-label={uiText(t.title)} aria-selected={tab === t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
         <Icon name={t.icon} size={16} /> <span className="tab-long">{uiText(t.title)}</span><span className="tab-short">{uiText(t.short)}</span></button>)}
     </nav>
-    {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты: нет запусков кода, отправок и сообщений помощнику. Запусти код или напиши помощнику, чтобы продолжить.")}</span></div>}
+    {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.")}</span></div>}
     {ended && !lesson && <div className="lesson-notice" role="status"><Icon name="flag" size={18} /><span>{lessonEndText(ended)}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setEnded(null)}><Icon name="x" size={16} /></button></div>}
     {/* All tabs stay mounted so leaving the lesson does not discard the code in the editor. */}
     <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onRetake={startRetake} lessonOpen={openId !== null} ongoing={ongoing} onPractice={askPractice} /></div>
@@ -528,7 +552,7 @@ function StudentPage({ request }: { request: Request }) {
     <div hidden={tab !== 'lesson'} className={tab === 'lesson' ? 'enter' : ''}>
       {state === 'loading' ? <LessonSkeleton lesson={preparing} request={request} onFinished={load} />
         : state === 'failed' ? <section className="empty-state enter"><h2 className="title">{uiText("Не удалось загрузить урок")}</h2><button className="primary" onClick={load}><Icon name="refresh" /> {uiText("Повторить")}</button></section>
-          : <LessonActivity.Provider value={activity}><LessonView lesson={lesson} skillProgress={currentSkill} progress={progress} request={request} refresh={load} onProgress={onProgress} onRetake={startRetake} onPractice={askPractice} /></LessonActivity.Provider>}
+          : <LessonActivity.Provider value={activity}><LessonEdit.Provider value={editActivity}><LessonView lesson={lesson} skillProgress={currentSkill} progress={progress} request={request} refresh={load} onProgress={onProgress} onRetake={startRetake} onPractice={askPractice} /></LessonEdit.Provider></LessonActivity.Provider>}
     </div>
   </>
 }
@@ -799,6 +823,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
   const consoleRef = useRef<HTMLElement>(null)
   const course = useCourse()
   const activity = useContext(LessonActivity)
+  const editActivity = useContext(LessonEdit)
   // Snapshot the step on mount: after the iteration closes the server resets successes to 0, but this task still was step 3 of 3.
   const [step] = useState(() => { const completed = skillProgress?.completedIterations ?? 0; return { done: Math.min(skillProgress?.iterationSuccesses ?? 0, iterationTasks(completed) - 1), iteration: Math.min(completed + 1, ITERATIONS) } })
   async function submit() {
@@ -840,11 +865,11 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
     {task.redo && <p className="redo-note"><Icon name="refresh" size={15} /> {uiText("Преподаватель попросил решить эту задачу заново — прежнее решение не засчитано.")}</p>}
     <h2 className="title">{task.integrative && <span className="integ-chip"><Icon name="target" size={13} /> {uiText("Комплексная задача")}</span>}{task.title}</h2>
     {task.integrative && <p className="integ-note">{uiText("Тема урока вместе с тем, что ты уже прошёл, — как на аттестации")}</p>}
-    <TaskStatement>{statement}</TaskStatement>
+    <Markdown>{statement}</Markdown>
     {hintHidden && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
     {restored && !passed && <p className="draft-note" role="status"><Icon name="refresh" size={15} /><span>{uiText("Восстановлен твой код — он сохранился в этом браузере.")}</span>
       <button type="button" className="ghost small-button" onClick={() => { if (window.confirm(tr(currentLocale(), "Вернуть начальный код задачи? Твой код будет удалён.", "Restaurer le code initial ? Ton code sera supprimé.", "ترجع الكود المبدئي؟ الكود الحالي حيتحذف."))) onStartOver() }}>{uiText("Начать заново")}</button></p>}
-    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={onCodeChange} editable={!passed} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
+    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { onCodeChange(value); editActivity() }} editable={!passed} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
     {task.hard && !passed && <label className="stdin-field">
       <span>{uiText("Входные данные для «Запустить»")}</span>
       <textarea value={stdin} onChange={e => setStdin(e.target.value)} rows={3} spellCheck={false} placeholder="Например, ввод из примера в условии" />

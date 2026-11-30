@@ -331,6 +331,28 @@ class LearningFlowIntegrationTest {
     assertEquals("IDLE",history.path("lessons").get(0).path("finishReason").asText());
   }
 
+  @Test void editorActivityTouchesOnlyTheOwnedOpenLessonAndWinsAnIdleRace() throws Exception {
+    String token=createStudentAndLogin("typing-student"); long student=studentId("typing-student"); submitDiagnostic(token,student,false);
+    String other=createStudentAndLogin("typing-other");
+    start(token); long lesson=db.queryForObject("select id from lessons where user_id=? and finished_at is null",Long.class,student);
+    String old=Instant.now().minus(Duration.ofMinutes(21)).toString();
+    db.update("update lessons set last_activity_at=? where id=?",old,lesson);
+    var snapshot=db.queryForMap("select last_activity_at,started_at from lessons where id=?",lesson);
+    mvc.perform(post("/api/lessons/{id}/activity",lesson).param("language","PYTHON").cookie(cookie(token))).andExpect(status().isBadRequest());
+    mvc.perform(post("/api/lessons/{id}/activity",lesson).param("language","JAVA").cookie(cookie(other))).andExpect(status().isBadRequest());
+    assertEquals(old,db.queryForObject("select last_activity_at from lessons where id=?",String.class,lesson));
+    var response=json.readTree(mvc.perform(post("/api/lessons/{id}/activity",lesson).param("language","JAVA").cookie(cookie(token))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertEquals(response.path("lastActivityAt").asText(),db.queryForObject("select last_activity_at from lessons where id=?",String.class,lesson));
+    assertFalse(api.finishIdleLesson(student,lesson,snapshot.get("last_activity_at"),snapshot.get("started_at")),"the idle closer's stale snapshot cannot close the touched lesson");
+    assertNull(db.queryForObject("select finished_at from lessons where id=?",String.class,lesson));
+    api.finishIdleLessons(Instant.now().plus(Duration.ofMinutes(21)));
+    assertEquals("IDLE",db.queryForObject("select finish_reason from lessons where id=?",String.class,lesson));
+    var closed=db.queryForObject("select last_activity_at from lessons where id=?",String.class,lesson);
+    mvc.perform(post("/api/lessons/{id}/activity",lesson).param("language","JAVA").cookie(cookie(token))).andExpect(status().isBadRequest());
+    assertEquals(closed,db.queryForObject("select last_activity_at from lessons where id=?",String.class,lesson));
+    assertNotNull(db.queryForObject("select finished_at from lessons where id=?",String.class,lesson));
+  }
+
   @Test void codeRunsChatAndNewContentKeepTheLessonOpen() throws Exception {
     String token=createStudentAndLogin("busy-student"); long student=studentId("busy-student"); submitDiagnostic(token,student,false);
     start(token); long lesson=db.queryForObject("select id from lessons where user_id=? and finished_at is null",Long.class,student);

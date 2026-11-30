@@ -6,7 +6,7 @@ import { CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObjec
 import CodeMirror from '@uiw/react-codemirror'
 import { api, ApiError, patch, post, remove, setStationToken, stationToken } from './api'
 import { ConsolePanel } from './console'
-import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown, TaskStatement } from './editor'
+import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
 import { groupCourse, moscow } from './pairs'
@@ -365,7 +365,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
           <p className="board-item-eyebrow">{items.length > 1 && tr(currentLocale(), `${i + 1} из ${items.length} · `, `${i + 1} sur ${items.length} · `, `${i + 1} من ${items.length} · `)}{kindLabel(item.kind)}</p>
           {item.title && <h2 className="board-task-title">{item.title}</h2>}
           {item.kind === 'fix' && <p className="board-callout"><Icon name="target" size={22} /> {uiText("В программе есть ошибка: она работает не так, как требует условие. Найди и исправь её.")}</p>}
-          {item.statement && <div className="board-statement"><TaskStatement>{item.statement}</TaskStatement></div>}
+          {item.statement && <div className="board-statement"><Markdown>{item.statement}</Markdown></div>}
         </>
         return <section key={itemKey(item)} id={`board-panel-${itemKey(item)}`} className={`board-item ${items.length > 1 ? 'has-nav' : ''}`} hidden={item !== active}
           role={items.length > 1 ? 'tabpanel' : undefined} aria-labelledby={items.length > 1 ? `board-tab-${itemKey(item)}` : undefined} aria-label={items.length > 1 ? undefined : kindLabel(item.kind)}>

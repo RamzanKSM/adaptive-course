@@ -86,7 +86,7 @@ final class TestCases {
     /**
      * The checking program: compares the solution's answer with the recorded one case by case and stops at the first
      * difference. A failed example shows what was expected and what came out; a failed hidden case only says which test
-     * of how many failed, so the hidden data cannot be collected.
+     * by its stable bank ordinal, so the hidden data cannot be collected.
      */
     static String checker(Language language, TaskGoal goal, List<Case> cases) {
         List<String> inputs = cases.stream().map(Case::input).toList();
@@ -97,6 +97,10 @@ final class TestCases {
 
     private static String b64(String text) {
         return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String label(Case c, int example) {
+        return c.isPublic() ? "Пример " + example + " (тест №" + c.ordinal() + ")" : "Тест №" + c.ordinal();
     }
 
     /**
@@ -142,7 +146,7 @@ final class TestCases {
             table.append("};\n  static final String[] LABEL = {");
             int example = 0;
             for (int i = 0; i < cases.size(); i++)
-                table.append('"').append(b64(cases.get(i).isPublic() ? "Пример " + (++example) : "Тест " + (i + 1) + " из " + cases.size())).append("\",");
+                table.append('"').append(b64(label(cases.get(i), cases.get(i).isPublic() ? ++example : example))).append("\",");
             table.append("};\n  static final boolean[] PUBLIC = {");
             for (Case c : cases) table.append(c.isPublic()).append(',');
             table.append("};\n");
@@ -218,7 +222,7 @@ final class TestCases {
         for (int i = 0; i < cases.size(); i++) {
             Case c = cases.get(i);
             expected.append(pyString(b64(c.expected()))).append(", ");
-            labels.append("(").append(c.isPublic() ? "True, " + pyString("Пример " + (++example)) : "False, " + pyString("Тест " + (i + 1) + " из " + cases.size())).append("), ");
+            labels.append("(").append((c.isPublic() ? "True, " : "False, ") + pyString(label(c, c.isPublic() ? ++example : example))).append("), ");
         }
         return common + expected + "]\n" + labels + "]\n" + """
                 
@@ -235,8 +239,8 @@ final class TestCases {
                                 actual = call()
                         except BaseException as error:
                             if public:
-                                raise AssertionError("%%s: программа завершилась с ошибкой %%s: %%s" %% (label, type(error).__name__, error))
-                            raise AssertionError("%%s: программа завершилась с ошибкой %%s" %% (label, type(error).__name__))
+                                raise AssertionError("%%s: программа завершилась с ошибкой %%s: %%s" %% (label, type(error).__name__, error)) from None
+                            raise AssertionError("%%s: программа завершилась с ошибкой %%s" %% (label, type(error).__name__)) from None
                         if actual != _dec(encoded):
                             if public:
                                 raise AssertionError("%%s: ожидалось «%%s», получилось «%%s»" %% (label, _show(_dec(encoded)), _show(actual)))

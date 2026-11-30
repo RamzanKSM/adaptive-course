@@ -33,13 +33,13 @@ class TestCasesTest {
     assertTrue(java(dir, "public class Solution { static int area(int w, int h) { return h * w; } }", checker).out().endsWith(PistonCodeRunner.PASS_MARKER_PLACEHOLDER));
     // A failed example shows what was expected; a failed hidden case does not reveal its data.
     var example = java(dir, "public class Solution { static int area(int w, int h) { return w + h; } }", checker);
-    assertTrue(example.err().contains("Пример 1: ожидалось «6», получилось «5»"), example.err());
+    assertTrue(example.err().contains("Пример 1 (тест №1): ожидалось «6», получилось «5»"), example.err());
     var hidden = java(dir, "public class Solution { static int area(int w, int h) { return w == 2 && h == 3 ? 6 : 1; } }", checker);
-    assertTrue(hidden.err().contains("Тест 2 из 6 не пройден: ответ отличается от правильного"), hidden.err());
+    assertTrue(hidden.err().contains("Тест №2 не пройден: ответ отличается от правильного"), hidden.err());
     assertFalse(hidden.err().contains("0, 5"));
     var crash = java(dir, "public class Solution { static int area(int w, int h) { if (w == 0) throw new IllegalStateException(\"zero\"); return w * h; } }", checker);
-    assertTrue(crash.err().contains("Тест 2 из 6: программа завершилась с ошибкой IllegalStateException"), crash.err());
-    assertEquals("Тест 2 из 6: программа завершилась с ошибкой IllegalStateException", PistonCodeRunner.assertionMessage(crash.err()));
+    assertTrue(crash.err().contains("Тест №2: программа завершилась с ошибкой IllegalStateException"), crash.err());
+    assertEquals("Тест №2: программа завершилась с ошибкой IllegalStateException", PistonCodeRunner.assertionMessage(crash.err()));
   }
 
   @Test void javaInputOutputCasesFeedStdinAndCompareTheOutput(@TempDir Path dir) throws Exception {
@@ -50,9 +50,9 @@ class TestCasesTest {
     String checker = TestCases.checker(Language.JAVA, PRODUCT, cases);
     assertTrue(java(dir, reference, checker).out().endsWith(PistonCodeRunner.PASS_MARKER_PLACEHOLDER));
     var printsExample = java(dir, TaskGoal.printText(Language.JAVA, "6\n"), checker);
-    assertTrue(printsExample.err().contains("Тест 2 из 6 не пройден"), printsExample.err());
+    assertTrue(printsExample.err().contains("Тест №2 не пройден"), printsExample.err());
     var noNewline = java(dir, "import java.util.Scanner;\npublic class Solution { public static void main(String[] args) { Scanner in = new Scanner(System.in); System.out.print(\"Итого \" + in.nextInt() * in.nextInt()); } }", checker);
-    assertTrue(noNewline.err().contains("Пример 1: ожидалось «6↵», получилось «Итого 6»"), noNewline.err());
+    assertTrue(noNewline.err().contains("Пример 1 (тест №1): ожидалось «6↵», получилось «Итого 6»"), noNewline.err());
   }
 
   @Test void pythonFunctionAndInputOutputCases(@TempDir Path dir) throws Exception {
@@ -63,16 +63,38 @@ class TestCasesTest {
     String checker = TestCases.checker(Language.PYTHON, AREA, cases);
     assertTrue(python(dir, "def area(w, h):\n    return w * h\n", checker, true).passed());
     var example = python(dir, "def area(w, h):\n    return w + h\n", checker, true);
-    assertTrue(example.err().contains("Пример 1: ожидалось «6», получилось «5»"), example.err());
+    assertTrue(example.err().contains("Пример 1 (тест №1): ожидалось «6», получилось «5»"), example.err());
     var hidden = python(dir, "def area(w, h):\n    return 6 if (w, h) == (2, 3) else 1\n", checker, true);
-    assertTrue(hidden.err().contains("Тест 2 из 6 не пройден: ответ отличается от правильного"), hidden.err());
+    assertTrue(hidden.err().contains("Тест №2 не пройден: ответ отличается от правильного"), hidden.err());
 
     String reference = "a, b = map(int, input().split())\nprint(a * b)\n";
     var io = TestCases.recorded(PRODUCT_INPUTS, python(dir, reference, TestCases.recorder(Language.PYTHON, PRODUCT, PRODUCT_INPUTS), false).out());
     assertEquals("100\n", io.getLast().expected());
     String ioChecker = TestCases.checker(Language.PYTHON, PRODUCT, io);
     assertTrue(python(dir, reference, ioChecker, true).passed());
-    assertTrue(python(dir, TaskGoal.printText(Language.PYTHON, "6\n"), ioChecker, true).err().contains("Тест 2 из 6 не пройден"));
+    assertTrue(python(dir, TaskGoal.printText(Language.PYTHON, "6\n"), ioChecker, true).err().contains("Тест №2 не пройден"));
+  }
+
+  @Test void bankOrdinalsSurviveSamplingAndHiddenExceptionsDoNotExposeData(@TempDir Path dir) throws Exception {
+    Assumptions.assumeTrue(javaAvailable() && pythonAvailable(), "java and python3 are needed");
+    var cases = List.of(new TestCases.Case(4, "2, 3", "6", true), new TestCases.Case(17, "0, 5", "0", false));
+    String javaChecker = TestCases.checker(Language.JAVA, AREA, cases);
+    var javaError = java(dir, "public class Solution { static int area(int w, int h) { if (w == 0) throw new IllegalStateException(\"secret input\"); return w * h; } }", javaChecker);
+    assertEquals("Тест №17: программа завершилась с ошибкой IllegalStateException", PistonCodeRunner.assertionMessage(javaError.err()));
+    assertFalse(javaError.err().contains("secret input"));
+    String pythonChecker = TestCases.checker(Language.PYTHON, AREA, cases);
+    var pyError = python(dir, "def area(w, h):\n    if w == 0: raise ValueError('secret input')\n    return w * h\n", pythonChecker, true);
+    assertTrue(pyError.err().contains("Тест №17: программа завершилась с ошибкой ValueError"), pyError.err());
+    assertFalse(pyError.err().contains("secret input"), pyError.err());
+    var pyAssertion = python(dir, "def area(w, h):\n    if w == 0: raise AssertionError('secret input')\n    return w * h\n", pythonChecker, true);
+    assertFalse(pyAssertion.err().contains("secret input"), pyAssertion.err());
+    assertTrue(PistonCodeRunner.assertionMessage(pyAssertion.err()).startsWith("Тест №17: программа завершилась с ошибкой AssertionError"));
+    var pyWrong = python(dir, "def area(w, h):\n    return 6 if w else 1\n", pythonChecker, true);
+    assertTrue(pyWrong.err().contains("Тест №17 не пройден"), pyWrong.err());
+    var publicAssertion = python(dir, "def area(w, h):\n    raise AssertionError('student detail')\n", pythonChecker, true);
+    assertTrue(PistonCodeRunner.assertionMessage(publicAssertion.err()).startsWith("Пример 1 (тест №4): программа завершилась с ошибкой AssertionError: student detail"), publicAssertion.err());
+    var publicWrong = python(dir, "def area(w, h):\n    return 1\n", pythonChecker, true);
+    assertTrue(publicWrong.err().contains("Пример 1 (тест №4)"), publicWrong.err());
   }
 
   @Test void referenceFailuresAndConstantAnswersMakeTheTaskUnusable() {

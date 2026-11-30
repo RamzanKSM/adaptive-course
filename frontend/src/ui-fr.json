@@ -645,7 +645,7 @@
   "Укажи время больше 0 минут": "Indique une durée supérieure à 0 minute",
   "Уменьшить шрифт кода": "Réduire la taille de la police du code",
   "Уровень": "Niveau",
-  "Урок завершится через 3 минуты: нет запусков кода, отправок и сообщений помощнику. Запусти код или напиши помощнику, чтобы продолжить.": "Le cours se terminera dans 3 minutes : aucun lancement de code, envoi ni message à l’assistant. Lance le code ou écris à l’assistant pour continuer.",
+  "Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.": "Le cours se terminera dans 3 minutes sans activité. Continue à écrire du code, exécute ou envoie ta solution, ou écris à l’assistant.",
   "Урок можно завершить": "Le cours peut être terminé",
   "Уроки": "Cours",
   "Уроков пока нет.": "Aucun cours pour le moment.",

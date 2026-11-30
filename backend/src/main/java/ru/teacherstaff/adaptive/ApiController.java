@@ -369,6 +369,16 @@ public class ApiController {
         return Map.of("lesson", active(u, lang));
     }
 
+    @PostMapping("/lessons/{id}/activity")
+    public Map<String, Object> lessonActivity(@PathVariable long id, @RequestParam(name = "language", required = false) String language, HttpServletRequest r) {
+        long user = learner(r);
+        Language lang = Language.parse(language);
+        String at = Instant.now().toString();
+        if (db.update("update lessons set last_activity_at=? where id=? and user_id=? and language=? and finished_at is null", at, id, user, lang.name()) == 0)
+            throw bad("LESSON_NOT_ACTIVE", "Активный урок не найден");
+        return Map.of("lastActivityAt", at);
+    }
+
     @PostMapping("/lessons/{id}/finish")
     public Map<String, Object> finish(@PathVariable long id, HttpServletRequest r) {
         long u = student(r);
@@ -392,8 +402,19 @@ public class ApiController {
      * notices the lesson is over and keeps what it generated (see nextLocked). Returns false if the lesson was not open.
      */
     private boolean finishLesson(long user, long lessonId, String reason) {
-        if (db.update("update lessons set finished_at=?,finish_reason=? where id=? and user_id=? and finished_at is null", Instant.now().toString(), reason, lessonId, user) == 0)
-            return false;
+        int rows = db.update("update lessons set finished_at=?,finish_reason=? where id=? and user_id=? and finished_at is null",
+                Instant.now().toString(), reason, lessonId, user);
+        return afterFinishLesson(user, lessonId, rows);
+    }
+
+    boolean finishIdleLesson(long user, long lessonId, Object last, Object started) {
+        int rows = db.update("update lessons set finished_at=?,finish_reason='IDLE' where id=? and user_id=? and finished_at is null and last_activity_at is ? and started_at is ?",
+                Instant.now().toString(), lessonId, user, last, started);
+        return afterFinishLesson(user, lessonId, rows);
+    }
+
+    private boolean afterFinishLesson(long user, long lessonId, int rows) {
+        if (rows == 0) return false;
         queueUnsolvedRedos(user, lessonId);
         retakes.finishLesson(lessonId);
         practices.finishLesson(lessonId);
@@ -401,7 +422,8 @@ public class ApiController {
     }
 
     /**
-     * Activity (a code run, a submission, new content, a chat message) restarts the open lesson's idle countdown.
+     * A code run, submission, new content or chat message restarts the open lesson's idle countdown.
+     * Editor input updates the specific lesson through lessonActivity.
      */
     private void touch(long user, Language lang) {
         db.update("update lessons set last_activity_at=? where user_id=? and language=? and finished_at is null", Instant.now().toString(), user, lang.name());
@@ -418,7 +440,7 @@ public class ApiController {
             if (preparing.contains(user + ":" + l.get("language"))) continue;
             Instant last = lastActivity(l.get("last_activity_at"), l.get("started_at"));
             if (last == null || Duration.between(last, now).toMinutes() < idleMinutes) continue;
-            if (finishLesson(user, id, "IDLE")) {
+            if (finishIdleLesson(user, id, l.get("last_activity_at"), l.get("started_at"))) {
                 finished++;
                 log.info("Lesson {} of student {} finished after {} minutes without activity", id, user, idleMinutes);
             }
