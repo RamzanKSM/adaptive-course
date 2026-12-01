@@ -64,6 +64,41 @@ class ProgressAnalyticsIntegrationTest {
     db.update("delete from app_settings where key='session_date'");
   }
 
+  @Test void acceleratedSnapshotsKeepModeAndMasteryAcrossSwitches() throws Exception {
+    fixedNow.set(NOW);
+    String admin = login("admin", "admin-pass");
+    createStudent("mode-history", "Режим", null);
+    long user = studentId("mode-history");
+    db.update("insert or ignore into student_languages(user_id,language) values(?,'JAVA')", user);
+    db.update("insert into student_skills(user_id,skill_code,completed_iterations,iteration_successes,mastered) values(?,'VARIABLE_BASIC',0,1,0)", user);
+    assertEquals(0, db.queryForObject("select count(*) from accelerated_progress_history where user_id=?", Integer.class, user));
+    ProgressAnalytics.snapshotMode(db, user, Language.JAVA);
+    db.update("update accelerated_progress_history set created_at='2030-03-10 12:00:00' where user_id=?", user);
+    db.update("update student_languages set accelerated_mode=1 where user_id=? and language='JAVA'", user);
+    ProgressAnalytics.snapshotMode(db, user, Language.JAVA);
+    db.update("update accelerated_progress_history set created_at='2030-03-11 12:00:00' where user_id=? and accelerated=1", user);
+    db.update("update student_languages set accelerated_mode=0 where user_id=? and language='JAVA'", user);
+    ProgressAnalytics.snapshotMode(db, user, Language.JAVA);
+    db.update("update accelerated_progress_history set created_at='2030-03-12 12:00:00' where id=(select max(id) from accelerated_progress_history where user_id=?)", user);
+    db.update("update student_languages set accelerated_mode=1 where user_id=? and language='JAVA'", user);
+    db.update("update student_skills set completed_iterations=2,iteration_successes=0,mastered=1 where user_id=? and skill_code='VARIABLE_BASIC'", user);
+    db.update("update accelerated_progress_history set created_at='2030-03-13 12:00:00' where user_id=? and mastered=1", user);
+    db.update("update student_languages set accelerated_mode=0 where user_id=? and language='JAVA'", user);
+    ProgressAnalytics.snapshotMode(db, user, Language.JAVA);
+    db.update("update accelerated_progress_history set created_at='2030-03-14 10:00:00' where user_id=? and mastered=1 and accelerated=0", user);
+    for (int day = 10; day <= 14; day++) {
+      String date = "2030-03-" + day;
+      var report = read(admin, get("/api/admin/progress").param("language", "JAVA").param("from", date).param("to", date));
+      int index = 0;
+      while (!report.path("topics").get(index).path("code").asText().equals("VARIABLE_BASIC")) index++;
+      double expected = day == 11 ? .5 : day >= 13 ? 1 : .17;
+      var student = findStudent(report, "mode-history");
+      assertEquals(expected, student.path("topicShare").get(index).asDouble(), 0.001, date);
+      if (day >= 13) assertEquals(90, student.path("series").path("xp").get(report.path("days").size() - 1).asInt(), date);
+    }
+    fixedNow.set(null);
+  }
+
   @Test void theLastDayOfEverySeriesIsTheLiveProgress() throws Exception {
     String admin = login("admin", "admin-pass");
     String token = createStudent("flow-analytics", "Поток", "Поток-1"); long student = studentId("flow-analytics");

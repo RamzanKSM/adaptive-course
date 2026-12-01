@@ -1,6 +1,6 @@
 import { BoardTaskBank } from './boardTaskBank'
 import './board-controls.css'
-import { currentLocale, tr } from './locale'
+import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { uiText } from './uiText'
 import { CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
@@ -201,6 +201,7 @@ type RunKind = 'code' | 'fix'
  * Nothing here shows the solution, the checks or a grade.
  */
 export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BOARD_API }: { test: BoardStudentTest; name: string; onFinished: () => void; endpoints?: BoardTestApi }) {
+  useLocale() // Re-render translated labels as the selected language and catalog change.
   const [items, setItems] = useState(test.items)
   const initialAnswer = (item: BoardStudentItem, answers: BoardAnswers) => {
     const saved = answers[itemKey(item)]
@@ -363,6 +364,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
         <Icon name="clock" size={26} /><span className="tabular">{clock(left)}</span>{test.pausedAt && <small>{tr(currentLocale(), 'Пауза', 'Pause', 'إيقاف مؤقت')}</small>}
       </div>
       <div className="board-bar-actions">
+        <LocaleSwitch preserveState />
         <SaveBadge state={locked ? 'saved' : save} />
         <button type="button" className="primary" disabled={locked} onClick={() => {
           setFinishStyle(items.flatMap((item, index) => {

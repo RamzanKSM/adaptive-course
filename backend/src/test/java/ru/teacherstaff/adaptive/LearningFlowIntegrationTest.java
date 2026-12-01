@@ -134,6 +134,100 @@ class LearningFlowIntegrationTest {
     int lesson4=start(token); solve(token,1); assertProgress(student,3,1,0);
   }
 
+  @Test void acceleratedModeRoundTripsPartialFirstIterationWithoutLosingItsCredits() throws Exception {
+    for (int credited : List.of(1, 2)) {
+      String token=createStudentAndLogin("accelerated-partial-"+credited); long student=studentId("accelerated-partial-"+credited);
+      submitDiagnostic(token,student,false); prepareOnlySkill(student,"BASIC_CODE_READING");
+      for(int i=0;i<5;i++) addTask("accelerated partial "+credited+" "+i);
+      start(token); solve(token,credited); assertProgress(student,0,0,credited);
+      long waiting=nextTaskId(token);
+      accelerated(token,"JAVA",true); assertProgress(student,1,0,0);
+      var next=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+      assertNotEquals(waiting,next.path("task").path("id").asLong(),"a task belonging to the now-closed iteration is no longer current");
+      accelerated(token,"JAVA",false); assertProgress(student,0,0,credited);
+      solve(token,3-credited); assertProgress(student,1,0,0);
+    }
+  }
+
+  @Test void acceleratedModeKeepsCreditsGroupedByIterationAndCompletedTopicsClosed() throws Exception {
+    String token=createStudentAndLogin("accelerated-grouped"); long student=studentId("accelerated-grouped");
+    submitDiagnostic(token,student,false); prepareOnlySkill(student,"BASIC_CODE_READING");
+    for(int i=0;i<8;i++) addTask("accelerated grouped "+i);
+    int first=start(token); solve(token,3); assertProgress(student,1,0,0); finish(token,first);
+    start(token); solve(token,1); assertProgress(student,1,0,1);
+    accelerated(token,"JAVA",true); assertProgress(student,2,1,0);
+    accelerated(token,"JAVA",false);
+    var state=db.queryForMap("select completed_iterations,mastered from student_skills where user_id=? and skill_code='BASIC_CODE_READING'",student);
+    assertEquals(1,((Number)state.get("mastered")).intValue(),"a topic completed in accelerated mode stays closed");
+    assertTrue(((Number)state.get("completed_iterations")).intValue() >= 2);
+    var next=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertTrue(next.path("task").isNull(),"the closed topic must not be offered again");
+  }
+
+  @Test void acceleratedModeStillRequiresTheNextLessonForTheSecondIteration() throws Exception {
+    String token=createStudentAndLogin("accelerated-schedule"); long student=studentId("accelerated-schedule");
+    submitDiagnostic(token,student,false); prepareOnlySkill(student,"BASIC_CODE_READING");
+    for(int i=0;i<4;i++) addTask("accelerated schedule "+i);
+    accelerated(token,"JAVA",true); int lesson=start(token);
+    solve(token,1); assertProgress(student,1,0,0);
+    var next=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertTrue(next.path("task").isNull(),"the second iteration is not due in the first lesson");
+    finish(token,lesson); start(token); solve(token,1); assertProgress(student,2,1,0);
+  }
+
+  @Test void acceleratedModeRestoresCreditsCarriedAcrossLessons() throws Exception {
+    String token=createStudentAndLogin("accelerated-carryover"); long student=studentId("accelerated-carryover");
+    submitDiagnostic(token,student,false); prepareOnlySkill(student,"BASIC_CODE_READING");
+    for(int i=0;i<4;i++) addTask("accelerated carryover "+i);
+    int lesson=start(token); solve(token,1); finish(token,lesson);
+    start(token); solve(token,1); assertProgress(student,0,0,2);
+    accelerated(token,"JAVA",true); assertProgress(student,1,0,0);
+    accelerated(token,"JAVA",false); assertProgress(student,0,0,2);
+    solve(token,1); assertProgress(student,1,0,0);
+  }
+
+  @Test void acceleratedModeKeepsAnEligibleCurrentTaskAcrossChangesAndNoOps() throws Exception {
+    String token=createStudentAndLogin("accelerated-current"); long student=studentId("accelerated-current");
+    submitDiagnostic(token,student,false); prepareOnlySkill(student,"BASIC_CODE_READING"); start(token);
+    long task=nextTaskId(token);
+    assertFalse(accelerated(token,"JAVA",false).path("replacedTask").asBoolean()); assertEquals(task,nextTaskId(token));
+    assertFalse(accelerated(token,"JAVA",true).path("replacedTask").asBoolean()); assertEquals(task,nextTaskId(token));
+    assertFalse(accelerated(token,"JAVA",true).path("replacedTask").asBoolean()); assertEquals(task,nextTaskId(token));
+    assertFalse(accelerated(token,"JAVA",false).path("replacedTask").asBoolean()); assertEquals(task,nextTaskId(token));
+  }
+
+  @Test void acceleratedMasteryCanBeRevokedReopenedAndStudentDeleted() throws Exception {
+    String token=createStudentAndLogin("accelerated-admin"); long student=studentId("accelerated-admin");
+    submitDiagnostic(token,student,false); prepareOnlySkill(student,"BASIC_CODE_READING");
+    for(int i=0;i<6;i++) addTask("accelerated admin "+i);
+    accelerated(token,"JAVA",true); int first=start(token); solve(token,1); finish(token,first);
+    int second=start(token); long task=solveNext(token); assertProgress(student,2,1,0);
+    long lesson=db.queryForObject("select id from lessons where user_id=? and lesson_number=?",Long.class,student,second);
+    accelerated(token,"JAVA",false); assertEquals(1,db.queryForObject("select mastered from student_skills where user_id=? and skill_code='BASIC_CODE_READING'",Integer.class,student));
+    String admin=login("admin","admin-pass");
+    mvc.perform(post("/api/admin/students/{id}/lessons/{l}/tasks/{t}/revoke",student,lesson,task).cookie(cookie(admin))).andExpect(status().isOk());
+    assertEquals(0,db.queryForObject("select mastered from student_skills where user_id=? and skill_code='BASIC_CODE_READING'",Integer.class,student),"revoking the second fast iteration removes mastery even under normal mode");
+    accelerated(token,"JAVA",true); long redo=nextTaskId(token); assertEquals(task,redo); attempt(token,redo,"public class Solution {}");
+    assertEquals(1,db.queryForObject("select mastered from student_skills where user_id=? and skill_code='BASIC_CODE_READING'",Integer.class,student));
+    accelerated(token,"JAVA",false);
+    mvc.perform(post("/api/admin/students/{id}/topics/{skill}/reopen",student,"BASIC_CODE_READING").cookie(cookie(admin))).andExpect(status().isOk());
+    assertProgress(student,0,0,0);
+    solve(token,1); assertProgress(student,0,0,1);
+    mvc.perform(delete("/api/admin/students/{id}",student).cookie(cookie(admin)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmLogin","accelerated-admin")))).andExpect(status().isOk());
+    for(String table:List.of("skill_iteration_credits","accelerated_progress_history","topic_reopens"))
+      assertEquals(0,db.queryForObject("select count(*) from "+table+" where user_id=?",Integer.class,student),table);
+  }
+
+  @Test void acceleratedModeDefaultsOffAndIsIsolatedByStudentAndLanguage() throws Exception {
+    String first=createStudentAndLogin("accelerated-isolation-one"), second=createStudentAndLogin("accelerated-isolation-two");
+    var on=accelerated(first,"JAVA",true).path("user").path("acceleratedModeCourses");
+    assertTrue(on.path("JAVA").asBoolean()); assertFalse(on.path("PYTHON").asBoolean());
+    var other=accelerated(second,"PYTHON",true).path("user").path("acceleratedModeCourses");
+    assertFalse(other.path("JAVA").asBoolean()); assertTrue(other.path("PYTHON").asBoolean());
+    var firstAgain=accelerated(first,"JAVA",false).path("user").path("acceleratedModeCourses");
+    assertFalse(firstAgain.path("JAVA").asBoolean()); assertFalse(firstAgain.path("PYTHON").asBoolean());
+  }
+
   @Test void aRetakeOfAMasteredTopicGivesThreePoolTasksWithoutChangingProgressAndTheWaitingTaskComesBack() throws Exception {
     String token=createStudentAndLogin("retake-student"); long student=studentId("retake-student"); submitDiagnostic(token,student,false);
     db.update("insert into student_skills(user_id,skill_code,completed_iterations,mastered) values(?,'BASIC_CODE_READING',3,1)",student);
@@ -1299,6 +1393,10 @@ class LearningFlowIntegrationTest {
 
   private com.fasterxml.jackson.databind.JsonNode attempt(String token,long task,String source) throws Exception {
     return json.readTree(mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("taskId",task,"sourceCode",source))))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+  }
+  private JsonNode accelerated(String token,String language,boolean enabled) throws Exception {
+    return json.readTree(mvc.perform(patch("/api/me/accelerated-mode").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("language",language,"enabled",enabled))))
         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
   }
   /** A hard-mode task: reads two numbers, prints their product; the platform records the answers from the reference. */

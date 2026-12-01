@@ -58,6 +58,7 @@ class TopicReopens {
                   id, skill, clock.instant().toString(), admin, lastSubmission, before == null ? 0 : before.get("completed_iterations"), before == null ? 0 : before.get("iteration_successes"),
                   before == null ? null : before.get("first_iteration_lesson_number"), before == null ? 0 : before.get("mastered"), confirmed);
         db.update("delete from skill_iterations where user_id=? and skill_code=?", id, skill);
+        db.update("delete from skill_iteration_credits where user_id=? and skill_code=?", id, skill);
         db.update("update student_skills set completed_iterations=0,iteration_successes=0,first_iteration_lesson_number=null,mastered=0 where user_id=? and skill_code=?", id, skill);
         db.update("update diagnostic_skill_results set confirmed=0 where user_id=? and skill_code=?", id, skill);
         for (long retake : db.queryForList("select id from topic_retakes where user_id=? and skill_code=? and kind=? and finished_at is null", Long.class, id, skill, TopicRetakes.TOPIC))

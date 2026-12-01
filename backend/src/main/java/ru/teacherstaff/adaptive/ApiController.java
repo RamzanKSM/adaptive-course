@@ -41,6 +41,7 @@ public class ApiController {
      */
     private static final String NEEDS_PRACTICE = "coalesce(x.mastered,0)=0 and not exists(select 1 from diagnostic_skill_results d where d.user_id=x2.uid and d.skill_code=s.code and d.confirmed=1)";
     private final JdbcTemplate db;
+    private final AcceleratedProgress accelerated;
     private final ContentTranslations translations;
     private final PistonCodeRunner codeRunner;
     private final LlmTutor tutor;
@@ -86,6 +87,7 @@ public class ApiController {
 
     ApiController(JdbcTemplate db, PistonCodeRunner codeRunner, LlmTutor tutor, LearningContentGenerator contentGenerator, TaskVerifier verifier, DiagnosticProfile diagnostics, TransactionTemplate tx, LlmSettings llmSettings, ProgressAnalytics analytics, PairWork pairWork, BoardTests boardTests, BoardStations boardStations, FortuneWheel wheel, TopicRetakes retakes, AttestationPractice practices, IntegrativeTasks integratives, CodeRelay relays) {
         this.db = db;
+        this.accelerated = new AcceleratedProgress(db);
         this.translations = new ContentTranslations(db, tutor);
         this.codeRunner = codeRunner;
         this.tutor = tutor;
@@ -626,6 +628,7 @@ public class ApiController {
             if (back != null) return learningResponse(userId, lesson, back);
         }
         boolean hard = hardModeActive(userId, lang);
+        boolean fastBeforePreparation = accelerated.enabled(userId, lang.name());
         var redo = pendingRedo(userId, lang, hard);
         if (redo != null) {
             if (!assign(lesson, ((Number) redo.get("id")).longValue())) return lessonFinished(lesson);
@@ -645,11 +648,17 @@ public class ApiController {
         if (!stillActive(lessonId)) return lessonFinished(lesson);
         // Switching the mode does not wait for this request (see myHardMode): it may have switched while the explanation was prepared.
         if (hardModeActive(userId, lang)) return hardTrack(userId, lesson, lang);
-        // The 3rd iteration of a topic outside block 0 is an integrative task (IntegrativeTasks); without one in the pool — as before.
-        var integrative = integratives.next(userId, lessonId, skillCode);
-        if (integrative != null)
-            return assign(lesson, ((Number) integrative.get("id")).longValue()) ? obj("lesson", lesson, "skill", translatedSkill(skill), "explanation", translatedExplanation(explanation), "task", taskView(userId, integrative)) : lessonFinished(lesson);
-        int difficulty = targetDifficulty(userId, lessonId, skillCode);
+        if (fastBeforePreparation != accelerated.enabled(userId, lang.name())) return nextLocked(userId, lang);
+        // The final iteration of a topic outside block 0 is an integrative task (IntegrativeTasks); without one in the pool — as before.
+        var integrative = integratives.next(userId, lessonId, skillCode, fastBeforePreparation);
+        if (integrative != null) {
+            if (!assignForMode(lesson, ((Number) integrative.get("id")).longValue(), userId, lang, fastBeforePreparation)) {
+                if (stillActive(lessonId)) return nextLocked(userId, lang);
+                return lessonFinished(lesson);
+            }
+            return obj("lesson", lesson, "skill", translatedSkill(skill), "explanation", translatedExplanation(explanation), "task", taskView(userId, integrative));
+        }
+        int difficulty = targetDifficulty(userId, lessonId, skillCode, fastBeforePreparation);
         var tasks = availableTasks(userId, lesson, skillCode, difficulty);
         Long generatedTaskId = null;
         if (!hasDifficulty(tasks, difficulty)) {
@@ -666,14 +675,17 @@ public class ApiController {
                     ? obj("lesson", lesson, "skill", translatedSkill(skill), "explanation", translatedExplanation(explanation), "task", null, "reason", reason, "llm", llm(userId, lang), "runner", runner(lang))
                     : obj("lesson", lesson, "skill", translatedSkill(skill), "explanation", translatedExplanation(explanation), "task", null, "reason", reason == null ? "NO_TASK_AVAILABLE" : reason, "llm", llm(userId, lang));
         }
+        if (fastBeforePreparation != accelerated.enabled(userId, lang.name())) { queueGenerated(userId, generatedTaskId); return nextLocked(userId, lang); }
         // Switched to hard mode while the task was prepared: a freshly generated task waits in the queue for regular mode.
         if (hardModeActive(userId, lang)) {
             queueGenerated(userId, generatedTaskId);
             return hardTrack(userId, lesson, lang);
         }
         var task = tasks.getFirst();
-        if (!assign(lesson, ((Number) task.get("id")).longValue()))
+        if (!assignForMode(lesson, ((Number) task.get("id")).longValue(), userId, lang, fastBeforePreparation)) {
+            if (stillActive(lessonId)) { queueGenerated(userId, generatedTaskId); return nextLocked(userId, lang); }
             return lessonFinished(lesson, userId, generatedTaskId);
+        }
         if (storySolved(task))
             log.info("Assigned task {} (another variant of the solved story {}) to lesson {} of student {}: no task of an unsolved story is left", task.get("id"), ((String) task.get("story")).split(":")[1], lessonId, userId);
         return obj("lesson", lesson, "skill", translatedSkill(skill), "explanation", translatedExplanation(explanation), "task", taskView(userId, task));
@@ -820,6 +832,10 @@ public class ApiController {
                 || count("select count(*) from lesson_tasks x join lessons l on l.id=x.lesson_id where x.lesson_id=? and x.task_id=? and x.replaced_at is null and l.finished_at is null", lesson.get("id"), taskId) > 0;
     }
 
+    private boolean assignForMode(Map<String, Object> lesson, long taskId, long user, Language lang, boolean fast) {
+        return db.update("insert into lesson_tasks(lesson_id,task_id) select ?,? where exists(select 1 from lessons where id=? and finished_at is null) and coalesce((select accelerated_mode from student_languages where user_id=? and language=?),0)=? on conflict(lesson_id,task_id) do update set replaced_at=null", lesson.get("id"), taskId, lesson.get("id"), user, lang.name(), fast ? 1 : 0) > 0;
+    }
+
     private Map<String, Object> lessonFinished(Map<String, Object> lesson) {
         return obj("lesson", lesson(((Number) lesson.get("id")).longValue()), "skill", null, "explanation", null, "task", null, "reason", "LESSON_FINISHED");
     }
@@ -891,9 +907,10 @@ public class ApiController {
     /**
      * Step inside the current iteration: the next one of ITERATION_STEPS for this iteration (repetitions start harder).
      */
-    private int targetDifficulty(long userId, long lessonId, String skillCode) {
+    private int targetDifficulty(long userId, long lessonId, String skillCode, boolean acceleratedMode) {
         var done = db.queryForList("select completed_iterations from student_skills where user_id=? and skill_code=?", Integer.class, userId, skillCode);
         int completed = done.isEmpty() || done.getFirst() == null ? 0 : done.getFirst();
+        if (completed == 1 && acceleratedMode) return 3;
         // An iteration finished in this lesson already counts in completed; the lesson's further tasks keep its hardest step.
         int[] steps = ITERATION_STEPS[Math.max(0, Math.min(completed, ITERATION_STEPS.length - 1))];
         if (count("select count(*) from skill_iterations where user_id=? and skill_code=? and lesson_id=?", userId, skillCode, lessonId) > 0)
@@ -1115,7 +1132,7 @@ public class ApiController {
             // A re-take's or a practice's task is credited (solved count, XP, the pair's points) but never moves the topic's iterations (TopicRetakes).
             if (finalResult.passed() && db.update("insert or ignore into successful_task_credit(user_id,task_id) values(?,?)", u, task) > 0 && !retakes.outsideIterations(((Number) l.get("id")).longValue(), task))
                 for (var target : db.queryForList("select skill_code from task_target_skills where task_id=?", task))
-                    credit(u, (String) target.get("skill_code"), ((Number) l.get("id")).longValue(), ((Number) l.get("number")).intValue());
+                    credit(u, (String) target.get("skill_code"), ((Number) l.get("id")).longValue(), ((Number) l.get("number")).intValue(), task, id);
             if (finalResult.passed()) practices.solved(((Number) l.get("id")).longValue(), task);
             return id;
         });
@@ -1229,7 +1246,7 @@ public class ApiController {
     public Map<String, Object> progress(@RequestParam(name = "language", required = false) String language, HttpServletRequest r) {
         long u = uid(r);
         Language lang = Language.parse(language);
-        return obj("language", lang.name(), "skills", progress(u, lang), "solvedTasks", count("select count(*) from successful_task_credit c join tasks t on t.id=c.task_id where c.user_id=? and t.language=?", u, lang.name()), "hardSolved", count("select count(*) from successful_task_credit c join tasks t on t.id=c.task_id where c.user_id=? and t.language=? and t.mode='HARD'", u, lang.name()), "activity", db.queryForList("select s.created_at from submissions s join lessons l on l.id=s.lesson_id where l.user_id=? and l.language=? and s.passed=1 and s.created_at>=datetime('now','-90 days') order by s.id", String.class, u, lang.name()), "session", "STUDENT".equals(user(r).get("role")) ? analytics.studentSession(u, lang, analytics.now()) : null, "retakes", retakes.history(u, lang), "attestationPractice", practices.offer(u, lang));
+        return obj("language", lang.name(), "acceleratedMode", accelerated.enabled(u, lang.name()), "skills", progress(u, lang), "solvedTasks", count("select count(*) from successful_task_credit c join tasks t on t.id=c.task_id where c.user_id=? and t.language=?", u, lang.name()), "hardSolved", count("select count(*) from successful_task_credit c join tasks t on t.id=c.task_id where c.user_id=? and t.language=? and t.mode='HARD'", u, lang.name()), "activity", db.queryForList("select s.created_at from submissions s join lessons l on l.id=s.lesson_id where l.user_id=? and l.language=? and s.passed=1 and s.created_at>=datetime('now','-90 days') order by s.id", String.class, u, lang.name()), "session", "STUDENT".equals(user(r).get("role")) ? analytics.studentSession(u, lang, analytics.now()) : null, "retakes", retakes.history(u, lang), "attestationPractice", practices.offer(u, lang));
     }
 
     @GetMapping("/chat")
@@ -1937,6 +1954,35 @@ public class ApiController {
         return Map.of("hardModeOn", on, "hardModeCourses", hardModeCourses(u), "replacedTask", replaced);
     }
 
+    private Map<String, Object> acceleratedCourses(long user) {
+        var result = new LinkedHashMap<String, Object>();
+        for (var lang : Language.values()) result.put(lang.name(), accelerated.enabled(user, lang.name()));
+        return result;
+    }
+
+    @PatchMapping("/me/accelerated-mode")
+    @Transactional
+    public Map<String, Object> myAcceleratedMode(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        long user = student(request);
+        Language lang = Language.parse(body.get("language") instanceof String l ? l : null);
+        if (!(body.get("enabled") instanceof Boolean enabled)) throw bad("INVALID_MODE", "Укажите enabled: true или false");
+        if (accelerated.enabled(user, lang.name()) == enabled) return obj("acceleratedMode", enabled, "user", viewUser(user(request)), "replacedTask", false);
+        db.update("insert or ignore into student_languages(user_id,language) values(?,?)", user, lang.name());
+        int initialized = db.queryForObject("select iteration_ledger_initialized from student_languages where user_id=? and language=?", Integer.class, user, lang.name());
+        if (initialized == 0) accelerated.initialize(user, lang);
+        db.update("update student_languages set accelerated_mode=? where user_id=? and language=?", enabled ? 1 : 0, user, lang.name());
+        for (String skill : db.queryForList("select s.skill_code from student_skills s join skills k on k.code=s.skill_code where s.user_id=? and k.language=?", String.class, user, lang.name()))
+            accelerated.project(user, skill, true);
+        ProgressAnalytics.snapshotMode(db, user, lang);
+        var lesson = active(user, lang);
+        var task = lesson == null ? null : unsolvedTask(lesson);
+        boolean replaced = false;
+        if (task != null && !"HARD".equals(task.get("mode")) && !redo(user, task.get("id")) && !retakes.outsideIterations(((Number)lesson.get("id")).longValue(), ((Number)task.get("id")).longValue())
+                && db.queryForObject("select exists(select 1 from task_target_skills ts join student_skills s on s.skill_code=ts.skill_code and s.user_id=? where ts.task_id=? and (s.mastered=1 or exists(select 1 from skill_iterations i where i.user_id=? and i.skill_code=s.skill_code and i.lesson_id=?)))", Integer.class, user, task.get("id"), user, lesson.get("id")) == 1)
+            replaced = db.update("update lesson_tasks set replaced_at=? where lesson_id=? and task_id=? and replaced_at is null", Instant.now().toString(), lesson.get("id"), task.get("id")) > 0;
+        return obj("acceleratedMode", enabled, "user", viewUser(user(request)), "replacedTask", replaced);
+    }
+
     private java.util.concurrent.locks.ReentrantLock lessonLock(String key) {
         return lessonLocks.computeIfAbsent(key, k -> new java.util.concurrent.locks.ReentrantLock());
     }
@@ -1993,6 +2039,7 @@ public class ApiController {
         if (b == null || !login.equals(b.get("confirmLogin")))
             throw bad("CONFIRMATION_REQUIRED", "Для удаления введите логин студента");
         String lessons = "(select id from lessons where user_id=?)";
+        db.update("delete from skill_iteration_credits where user_id=?", id);
         int submissions = db.update("delete from submissions where lesson_id in " + lessons, id);
         int messages = db.update("delete from chat_messages where lesson_id in " + lessons, id);
         db.update("delete from lesson_tasks where lesson_id in " + lessons, id);
@@ -2091,8 +2138,10 @@ public class ApiController {
         int revoked = db.update("update submissions set passed=0,revoked_at=?,revoked_by=? where lesson_id=? and task_id=? and passed=1", Instant.now().toString(), uid(r), lessonId, taskId);
         if (revoked == 0) throw bad("NOTHING_TO_REVOKE", "У этой задачи нет принятого решения в уроке");
         db.update("delete from successful_task_credit where user_id=? and task_id=?", id, taskId);
+        var creditedSkills = new HashSet<>(db.queryForList("select skill_code from skill_iteration_credits where user_id=? and task_id=?", String.class, id, taskId));
+        db.update("delete from skill_iteration_credits where user_id=? and task_id=?", id, taskId);
         var skills = db.queryForList("select skill_code from task_target_skills where task_id=?", String.class, taskId);
-        for (String skill : skills) replayProgress(id, skill);
+        for (String skill : skills) if (!accelerated.initialized(id, skill) || creditedSkills.contains(skill)) replayProgress(id, skill);
         boolean openLesson = lessonRows.getFirst().get("finished_at") == null;
         // A re-take's or a practice's task is not an obligation: it is not queued for the next lesson.
         if (!openLesson && !retakes.outsideIterations(lessonId, taskId))
@@ -2111,13 +2160,14 @@ public class ApiController {
     }
 
     private void replayProgress(long user, String skill) {
+        if (accelerated.initialized(user, skill)) { accelerated.project(user, skill, false); return; }
         db.update("delete from skill_iterations where user_id=? and skill_code=?", user, skill);
         db.update("update student_skills set completed_iterations=0,iteration_successes=0,first_iteration_lesson_number=null,mastered=0 where user_id=? and skill_code=?", user, skill);
         var events = db.queryForList("select l.id,coalesce(l.language_lesson_number,l.lesson_number) as number,s.task_id from lessons l join submissions s on s.lesson_id=l.id and s.passed=1 and s.revoked_at is null join successful_task_credit c on c.task_id=s.task_id and c.user_id=l.user_id join task_target_skills ts on ts.task_id=s.task_id and ts.skill_code=? where l.user_id=? and not exists(select 1 from lesson_tasks lt where lt.lesson_id=l.id and lt.task_id=s.task_id and lt.retake_id is not null) and s.id>coalesce((select max(o.last_submission_id) from topic_reopens o where o.user_id=l.user_id and o.skill_code=ts.skill_code),0) group by l.id,s.task_id order by number,l.id,min(s.id)", skill, user);
         var seen = new HashSet<Long>();
         for (var e : events)
             if (seen.add(((Number) e.get("task_id")).longValue()))
-                credit(user, skill, ((Number) e.get("id")).longValue(), ((Number) e.get("number")).intValue());
+                credit(user, skill, ((Number) e.get("id")).longValue(), ((Number) e.get("number")).intValue(), ((Number) e.get("task_id")).longValue(), 0);
     }
 
     @GetMapping("/admin/students/{id}/lessons/{lessonId}")
@@ -2178,8 +2228,10 @@ public class ApiController {
     private Map<String, Object> viewUser(Map<String, Object> u) {
         boolean allowed = u.get("hard_mode_allowed") instanceof Number a && a.intValue() == 1;
         var view = new LinkedHashMap<String, Object>(Map.of("id", u.get("id"), "login", u.get("login"), "role", u.get("role"), "displayName", u.get("display_name"), "llmEnabled", u.get("llm_enabled"), "hardModeAllowed", allowed, "hardModeOn", allowed && u.get("hard_mode_on") instanceof Number on && on.intValue() == 1));
-        if ("STUDENT".equals(u.get("role")))
+        if ("STUDENT".equals(u.get("role"))) {
             view.put("hardModeCourses", hardModeCourses(((Number) u.get("id")).longValue()));
+            view.put("acceleratedModeCourses", acceleratedCourses(((Number) u.get("id")).longValue()));
+        }
         return view;
     }
 
@@ -2225,8 +2277,12 @@ public class ApiController {
     /**
      * Applies IterationRule to a newly credited task's topic; the progress analytics replays history with the same rule.
      */
-    private void credit(long user, String skill, long lessonId, int lessonNumber) {
+    private void credit(long user, String skill, long lessonId, int lessonNumber, long task, long submission) {
         db.update("insert or ignore into student_skills(user_id,skill_code) values(?,?)", user, skill);
+        if (accelerated.initialized(user, skill)) {
+            accelerated.credit(user, skill, lessonId, lessonNumber, task, submission);
+            return;
+        }
         var x = db.queryForMap("select completed_iterations,iteration_successes,first_iteration_lesson_number from student_skills where user_id=? and skill_code=?", user, skill);
         var before = new IterationRule.Topic(((Number) x.get("completed_iterations")).intValue(), ((Number) x.get("iteration_successes")).intValue(), x.get("first_iteration_lesson_number") == null ? null : ((Number) x.get("first_iteration_lesson_number")).intValue());
         boolean iterationInLesson = count("select count(*) from skill_iterations where user_id=? and skill_code=? and lesson_id=?", user, skill, lessonId) > 0;

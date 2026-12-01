@@ -56,7 +56,7 @@ export type PracticeByLanguage = Partial<Record<CourseLanguage, PracticeAttempt[
  *  the level (topics 1…levelTopics, the title of that topic); needTopics — while not available, how many more topics in order to
  *  pass to reach the lowest level (null: the course has no pool). */
 export interface AttestationPractice { available: boolean; levelTopics: number | null; levelTitle: string | null; minutes: number; needTopics: number | null; history: PracticeAttempt[] }
-export interface Progress { language?: CourseLanguage; skills: SkillProgress[]; solvedTasks?: number; hardSolved?: number; activity?: string[]; session?: StudentSession | null; retakes?: RetakeHistory[]; attestationPractice?: AttestationPractice }
+export interface Progress { language?: CourseLanguage; acceleratedMode?: boolean; skills: SkillProgress[]; solvedTasks?: number; hardSolved?: number; activity?: string[]; session?: StudentSession | null; retakes?: RetakeHistory[]; attestationPractice?: AttestationPractice }
 export interface ActiveLesson { language: CourseLanguage; number: number; startedAt: string }
 /** sessionParticipant — counted in the progress statistics (the teacher switches it off for themself, volunteers, test accounts). */
 export interface Student { id: Id; login: string; role?: Role; displayName: string; llmEnabled: Flag; group?: string | null; activeLessons?: ActiveLesson[]; hardModeAllowed?: Flag; hardModeOn?: Flag; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>>; sessionParticipant?: boolean }

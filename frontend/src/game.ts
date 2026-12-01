@@ -9,7 +9,7 @@ export const ITERATIONS = 3
 export const ITERATION_TASKS = [3, 2, 1]
 export const MASTERY_TASKS = ITERATION_TASKS.reduce((a, b) => a + b, 0)
 /** Tasks of the iteration that follows `completed` finished ones. */
-export const iterationTasks = (completed: number) => ITERATION_TASKS[Math.max(0, Math.min(completed, ITERATION_TASKS.length - 1))]
+export const iterationTasks = (completed: number, accelerated = false) => accelerated ? 1 : ITERATION_TASKS[Math.max(0, Math.min(completed, ITERATION_TASKS.length - 1))]
 const doneTasks = (completed: number) => ITERATION_TASKS.slice(0, Math.min(completed, ITERATION_TASKS.length)).reduce((a, b) => a + b, 0)
 // A topic confirmed by the diagnostic earns a small XP bonus (shown separately), never task credit or iterations:
 // a strong diagnostic should not outrank someone who has actually solved tasks.
@@ -32,7 +32,8 @@ export function skillState(s: SkillProgress): SkillState {
 }
 /** A topic no longer needs practice when it is mastered or confirmed by the diagnostic. */
 export const skillClosed = (s: SkillProgress) => !!s.mastered || !!s.confirmedByDiagnostic
-export const skillPercent = (s: SkillProgress) => s.mastered ? 100
+export const skillPercent = (s: SkillProgress, accelerated = false) => s.mastered ? 100
+  : accelerated ? Math.min(100, Math.round((Math.min(s.completedIterations, 2) + Math.min(s.iterationSuccesses, 1)) / 2 * 100))
   : Math.round((doneTasks(s.completedIterations) + Math.min(s.iterationSuccesses, iterationTasks(s.completedIterations))) / MASTERY_TASKS * 100)
 
 /** XP is derived from server progress only, so it can never drift from what the backend credited. */

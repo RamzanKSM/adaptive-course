@@ -372,6 +372,7 @@ function StudentPage({ request }: { request: Request }) {
   /** The open lesson while its next task is being prepared: it can be finished without waiting. */
   const [preparing, setPreparing] = useState<Lesson | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
+  const [modeBusy, setModeBusy] = useState(false)
   const [otherProgress, setOtherProgress] = useState<Partial<Record<CourseLanguage, Progress>>>({})
   const [othersReady, setOthersReady] = useState(false)
   const [tab, setTab] = useState<StudentTab>('lesson')
@@ -428,6 +429,12 @@ function StudentPage({ request }: { request: Request }) {
     if (next.practiceDone) { toast(practiceToast(next.practiceDone)); loadProgress() }
     armIdle(next.lesson); setEnded(null); setLesson(next); setState('ready')
   }, [request, loadProgress, course.id, armIdle, toast])
+  const changeMode = useCallback(async (enabled: boolean) => {
+    setModeBusy(true)
+    const result = await request(() => patch<unknown>('/me/accelerated-mode', { language: course.id, enabled }))
+    if (result != null) await load()
+    setModeBusy(false)
+  }, [request, course.id, load])
   /** «Повторить»: starts a re-take of a closed topic (and a lesson if none is open) and shows its first task. */
   const startRetake = useCallback(async (skillCode: string) => {
     const started = await request(() => post<{ retake: Retake }>('/retakes', { language: course.id, skillCode }))
@@ -513,7 +520,7 @@ function StudentPage({ request }: { request: Request }) {
         const before = previous.skills.find(s => s.skillCode === skill.skillCode)
         if (!before) continue
         if (skill.mastered && !before.mastered) toast({ tone: 'reward', icon: 'award', title: tr(currentLocale(), `Тема освоена: ${skill.title}`, `Notion maîtrisée : ${skill.title}`, `اكتمل الموضوع: ${skill.title}`), text: tr(currentLocale(), `+${XP.mastery} XP за полное освоение`, `+${XP.mastery} XP pour la maîtrise complète`, `+${XP.mastery} XP للإتقان الكامل`) })
-        else if (skill.completedIterations > before.completedIterations) toast({ tone: 'reward', icon: 'target', title: tr(currentLocale(), `Итерация ${skill.completedIterations} из ${ITERATIONS} завершена`, `Étape ${skill.completedIterations} sur ${ITERATIONS} terminée`, `اكتملت المرحلة ${skill.completedIterations} من ${ITERATIONS}`), text: `${skill.title} · +${XP.iteration} XP` })
+        else if (skill.completedIterations > before.completedIterations) toast({ tone: 'reward', icon: 'target', title: tr(currentLocale(), `Итерация ${skill.completedIterations} из ${previous.acceleratedMode ? 2 : ITERATIONS} завершена`, `Étape ${skill.completedIterations} sur ${previous.acceleratedMode ? 2 : ITERATIONS} terminée`, `اكتملت المرحلة ${skill.completedIterations} من ${previous.acceleratedMode ? 2 : ITERATIONS}`), text: `${skill.title} · +${XP.iteration} XP` })
       }
       return previous ? { ...previous, skills } : { skills }
     })
@@ -548,7 +555,7 @@ function StudentPage({ request }: { request: Request }) {
     {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.")}</span></div>}
     {ended && !lesson && <div className="lesson-notice" role="status"><Icon name="flag" size={18} /><span>{lessonEndText(ended)}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setEnded(null)}><Icon name="x" size={16} /></button></div>}
     {/* All tabs stay mounted so leaving the lesson does not discard the code in the editor. */}
-    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onRetake={startRetake} lessonOpen={openId !== null} ongoing={ongoing} onPractice={askPractice} /></div>
+    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={openId !== null} ongoing={ongoing} onPractice={askPractice} /></div>
     <div hidden={tab !== 'grades'} className={tab === 'grades' ? 'enter' : ''}><GradesView progress={progress} visible={tab === 'grades'} /></div>
     <div hidden={tab !== 'achievements'} className={tab === 'achievements' ? 'enter' : ''}><AchievementsView progress={progress} otherProgress={otherProgress} /></div>
     <div hidden={tab !== 'lesson'} className={tab === 'lesson' ? 'enter' : ''}>
@@ -752,7 +759,7 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
       <Markdown>{lesson.explanation.content}</Markdown>
     </article>}
     {lesson.task
-      ? <TaskWorkspace key={lesson.task.id} task={lesson.task} skillProgress={lesson.retake || practice ? undefined : skillProgress} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
+      ? <TaskWorkspace key={`${lesson.task.id}-${!!progress?.acceleratedMode}`} accelerated={!!progress?.acceleratedMode} task={lesson.task} skillProgress={lesson.retake || practice ? undefined : skillProgress} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
         practiceEnds={practiceRunning ? practiceEnds : null} onPassed={practice ? practicePassed : undefined} />
       : <div className="lesson-grid enter">
         <article className={`card task empty-task ${finished ? 'done' : ''}`}>
@@ -771,7 +778,7 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
 type ConsoleState = { run: ConsoleRun; origin: ConsoleOrigin }
 
 /** practiceEnds — while a practice's timer runs (client clock): the hint is hidden and the assistant closed; onPassed — the task was accepted. */
-function TaskWorkspace({ task, skillProgress, llm, request, onNext, onProgress, practiceEnds, onPassed }: { task: Task; skillProgress?: SkillProgress; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; onPassed?: () => void }) {
+function TaskWorkspace({ task, accelerated, skillProgress, llm, request, onNext, onProgress, practiceEnds, onPassed }: { task: Task; accelerated: boolean; skillProgress?: SkillProgress; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; onPassed?: () => void }) {
   const course = useCourse()
   const starter = task.starterCode || course.fallback
   // The code survives a reload or a re-login: a draft in this browser, per user and task, until the task is accepted.
@@ -781,13 +788,19 @@ function TaskWorkspace({ task, skillProgress, llm, request, onNext, onProgress, 
   const [restored, setRestored] = useState(!!draft && draft.code !== starter)
   const [code, setCode] = useState(restored && draft ? draft.code : starter)
   const accepted = useRef(false)
+  const latestCode = useRef(code)
+  const updateCode = (value: string) => { latestCode.current = value; setCode(value) }
+  useEffect(() => () => {
+    if (!key || accepted.current) return
+    if (latestCode.current === starter) dropDraft(key); else writeDraft(key, latestCode.current)
+  }, [key, starter])
   useEffect(() => {
     if (!key || accepted.current) return
     const timer = setTimeout(() => { if (code === starter) dropDraft(key); else writeDraft(key, code) }, 500)
     return () => clearTimeout(timer)
   }, [key, code, starter])
   const onAccepted = useCallback(() => { accepted.current = true; if (key) dropDraft(key); onPassed?.() }, [key, onPassed])
-  const startOver = useCallback(() => { if (key) dropDraft(key); setCode(starter); setRestored(false) }, [key, starter])
+  const startOver = useCallback(() => { if (key) dropDraft(key); latestCode.current = starter; setCode(starter); setRestored(false) }, [key, starter])
   // The console on screen; the assistant sees the same text when the student asks about it.
   const [screen, setScreen] = useState<ConsoleState | null>(null)
   // «Разобрать с помощником»: the check says why a solution was rejected, the assistant helps to understand it.
@@ -795,22 +808,23 @@ function TaskWorkspace({ task, skillProgress, llm, request, onNext, onProgress, 
   const askAssistant = useCallback((text: string) => setPrefill({ text, nonce: Date.now() }), [])
   const practiceRunning = practiceEnds != null
   return <div className="lesson-grid enter">
-    <TaskEditor task={task} skillProgress={skillProgress} code={code} onCodeChange={setCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
+    <TaskEditor task={task} accelerated={accelerated} skillProgress={skillProgress} code={code} onCodeChange={updateCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
       restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} />
     <Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} />
   </div>
 }
 
-function IterationSteps({ done, iteration, pulse }: { done: number; iteration: number; pulse: boolean }) {
-  const tasks = iterationTasks(iteration - 1)
-  return <div className="steps" aria-label={tr(currentLocale(), `Итерация ${iteration} из ${ITERATIONS}, решено ${done} из ${tasks}`, `Étape ${iteration} sur ${ITERATIONS}, ${done} exercices résolus sur ${tasks}`, `المرحلة ${iteration} من ${ITERATIONS}، حليت ${done} من ${tasks}`)}>
-    <span className="steps-label">{uiText("Итерация")} {iteration}/{ITERATIONS}</span>
+function IterationSteps({ done, iteration, pulse, accelerated }: { done: number; iteration: number; pulse: boolean; accelerated: boolean }) {
+  const tasks = iterationTasks(iteration - 1, accelerated)
+  const total = accelerated ? 2 : ITERATIONS
+  return <div className="steps" aria-label={tr(currentLocale(), `Итерация ${iteration} из ${total}, решено ${done} из ${tasks}`, `Étape ${iteration} sur ${total}, ${done} exercices résolus sur ${tasks}`, `المرحلة ${iteration} من ${total}، حليت ${done} من ${tasks}`)}>
+    <span className="steps-label">{uiText("Итерация")} {iteration}/{total}</span>
     <span className="steps-track">{Array.from({ length: tasks }, (_, i) => <i key={i} className={`${i < done ? 'on' : ''} ${pulse && i === done - 1 ? 'pop' : ''}`} />)}</span>
   </div>
 }
 
-function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, onProgress, console: screen, onConsole, onAskAssistant, restored, onStartOver, onAccepted, hideHint }: {
-  task: Task; skillProgress?: SkillProgress; code: string; onCodeChange: (code: string) => void; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void
+function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, request, onNext, onProgress, console: screen, onConsole, onAskAssistant, restored, onStartOver, onAccepted, hideHint }: {
+  task: Task; accelerated: boolean; skillProgress?: SkillProgress; code: string; onCodeChange: (code: string) => void; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void
   console: ConsoleState | null; onConsole: (console: ConsoleState) => void; onAskAssistant?: (text: string) => void
   /** The code came from this browser's draft; «Начать заново» goes back to the starter. onAccepted — the draft is no longer needed. */
   restored: boolean; onStartOver: () => void; onAccepted: () => void
@@ -828,7 +842,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
   const activity = useContext(LessonActivity)
   const editActivity = useContext(LessonEdit)
   // Snapshot the step on mount: after the iteration closes the server resets successes to 0, but this task still was step 3 of 3.
-  const [step] = useState(() => { const completed = skillProgress?.completedIterations ?? 0; return { done: Math.min(skillProgress?.iterationSuccesses ?? 0, iterationTasks(completed) - 1), iteration: Math.min(completed + 1, ITERATIONS) } })
+  const [step] = useState(() => { const completed = skillProgress?.completedIterations ?? 0; return { done: Math.min(skillProgress?.iterationSuccesses ?? 0, iterationTasks(completed, accelerated) - 1), iteration: Math.min(completed + 1, accelerated ? 2 : ITERATIONS) } })
   async function submit() {
     setStyleCheck({ code, warnings: checkCodeStyle(course.id, code) })
     setSending(true)
@@ -865,7 +879,7 @@ function TaskEditor({ task, skillProgress, code, onCodeChange, request, onNext, 
       {task.hard
         ? <span className="task-tag hard"><Icon name="flame" size={14} /> {uiText("Hard · задача")} {step.done + 1}</span>
         : <span className="task-tag"><Icon name="code" size={14} /> {uiText("Задача")} {step.done + 1}</span>}
-      {skillProgress && <IterationSteps done={step.done + (passed ? 1 : 0)} iteration={step.iteration} pulse={passed} />}
+      {skillProgress && <IterationSteps done={step.done + (passed ? 1 : 0)} iteration={step.iteration} pulse={passed} accelerated={accelerated} />}
     </div>
     {task.redo && <p className="redo-note"><Icon name="refresh" size={15} /> {uiText("Преподаватель попросил решить эту задачу заново — прежнее решение не засчитано.")}</p>}
     <h2 className="title">{task.integrative && <span className="integ-chip"><Icon name="target" size={13} /> {uiText("Комплексная задача")}</span>}{task.title}</h2>
@@ -1058,7 +1072,7 @@ const TOPIC_FILTERS: { id: 'todo' | 'confirmed' | 'mastered' | 'all'; label: str
 
 /** lessonOpen — a lesson of this course is open; ongoing — what that lesson runs now besides its own tasks. */
 type Ongoing = 'practice' | 'retake' | null
-function TopicsView({ progress, onRetake, lessonOpen, ongoing, onPractice }: { progress: Progress | null; onRetake: (skillCode: string) => void; lessonOpen: boolean; ongoing: Ongoing; onPractice: () => void }) {
+function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, ongoing, onPractice }: { progress: Progress | null; onModeChange: (enabled: boolean) => void; modeBusy: boolean; onRetake: (skillCode: string) => void; lessonOpen: boolean; ongoing: Ongoing; onPractice: () => void }) {
   const [filter, setFilter] = useState<(typeof TOPIC_FILTERS)[number]['id']>('todo')
   const course = useCourse()
   if (!progress) return <section><h1 className="display small">{uiText("Темы")}</h1><div className="sk sk-card" /></section>
@@ -1069,6 +1083,11 @@ function TopicsView({ progress, onRetake, lessonOpen, ongoing, onPractice }: { p
   const coverage = level.topics ? Math.round((level.closed / level.topics) * 100) : 0
   return <section className="progress-page">
     <h1 className="display small">{uiText("Темы ·")} {course.title}</h1>
+    <div className="card accelerated-mode">
+      <div><b>{tr(currentLocale(), 'Ускоренный режим', 'Mode accéléré', 'الوضع السريع')}</b>
+        <p className="muted small">{tr(currentLocale(), 'Две итерации по одной задаче вместо трёх итераций (3, 2 и 1 задача). Режим действует сразу; закрытые темы остаются закрытыми.', 'Deux étapes d’un exercice au lieu de trois étapes (3, 2 et 1 exercice). Le changement prend effet immédiatement ; les notions terminées restent terminées.', 'مرحلتان، في كل واحدة تمرين واحد، بدل ثلاث مراحل (3 و2 و1 تمرين). التغيير بيسري فوراً، والمواضيع المكتملة بتبقى مكتملة.')}</p></div>
+      <button type="button" className={`switch ${progress.acceleratedMode ? 'on' : ''}`} role="switch" aria-checked={!!progress.acceleratedMode} aria-label={tr(currentLocale(), 'Ускоренный режим', 'Mode accéléré', 'الوضع السريع')} disabled={modeBusy} onClick={() => onModeChange(!progress.acceleratedMode)}><span /></button>
+    </div>
     <div className="stat-grid">
       <Stat icon="sparkle" label={level.diagnosticXp ? tr(currentLocale(), `Опыт · ${level.diagnosticXp} за диагностику`, `Expérience · ${level.diagnosticXp} pour le diagnostic`, `الخبرة · ${level.diagnosticXp} للتشخيص`) : uiText("Опыт")} value={level.xp} suffix="XP" />
       <Stat icon="bolt" label={uiText("Задач решено")} value={level.solved} />
@@ -1080,8 +1099,8 @@ function TopicsView({ progress, onRetake, lessonOpen, ongoing, onPractice }: { p
       {uiText(f.label)}<span className="tabular">{counts[f.id]}</span></button>)}</div>
     {skills.some(skillClosed) && <RetakeLagHint progress={progress} />}
     <div className="card skills">{skills.length
-      ? skills.map(skill => <TopicRow key={skill.skillCode} skill={skill} retake={progress.retakes?.find(r => r.skillCode === skill.skillCode)} lag={lagOf(progress)} onRetake={onRetake} practiceOpen={ongoing === 'practice'} />)
-      : <p className="muted">{filter === 'todo' ? uiText("Все темы закрыты — практикой или диагностикой. Отличная работа!") : filter === 'confirmed' ? uiText("Диагностика пока не подтвердила ни одной темы.") : filter === 'mastered' ? uiText("Пока ни одна тема не освоена полностью: для этого нужны три итерации на разных уроках.") : uiText("Тем пока нет.")}</p>}</div>
+      ? skills.map(skill => <TopicRow key={skill.skillCode} skill={skill} accelerated={!!progress.acceleratedMode} retake={progress.retakes?.find(r => r.skillCode === skill.skillCode)} lag={lagOf(progress)} onRetake={onRetake} practiceOpen={ongoing === 'practice'} />)
+      : <p className="muted">{filter === 'todo' ? uiText("Все темы закрыты — практикой или диагностикой. Отличная работа!") : filter === 'confirmed' ? uiText("Диагностика пока не подтвердила ни одной темы.") : filter === 'mastered' ? tr(currentLocale(), 'Пока ни одна тема не освоена полностью: для этого нужно завершить все итерации на разных уроках.', 'Aucune notion n’est encore entièrement maîtrisée : termine toutes les étapes dans des cours différents.', 'لسه ما أتقنت أي موضوع بالكامل: لازم تكمل كل المراحل في دروس مختلفة.') : uiText("Тем пока нет.")}</p>}</div>
   </section>
 }
 
@@ -1110,16 +1129,16 @@ function AchievementsView({ progress, otherProgress }: { progress: Progress | nu
 }
 
 /** Practice progress and the diagnostic result side by side; a confirmed topic is never drawn as practiced. */
-function TopicRow({ skill, retake, lag, onRetake, practiceOpen }: { skill: SkillProgress; retake?: RetakeHistory; lag: number; onRetake: (skillCode: string) => void; practiceOpen?: boolean }) {
+function TopicRow({ skill, accelerated, retake, lag, onRetake, practiceOpen }: { skill: SkillProgress; accelerated: boolean; retake?: RetakeHistory; lag: number; onRetake: (skillCode: string) => void; practiceOpen?: boolean }) {
   const state = skillState(skill)
   const diagnostic = skill.diagnosticTotal ? `${skill.diagnosticCorrect ?? 0}/${skill.diagnosticTotal}` : null
   return <div className={`skill-row ${state}`}>
     <span className="skill-name">{state === 'mastered' ? <Icon name="check" size={15} /> : state === 'confirmed' ? <Icon name="sparkle" size={15} /> : null}{skill.title}</span>
     {state === 'confirmed'
       ? <span className="confirmed-note">{uiText("Подтверждено диагностикой · практика не нужна")}</span>
-      : <div className="bar" role="progressbar" aria-valuenow={skillPercent(skill)} aria-valuemin={0} aria-valuemax={100} aria-label={skill.title}><i style={{ width: `${skillPercent(skill)}%` }} /></div>}
+      : <div className="bar" role="progressbar" aria-valuenow={skillPercent(skill, accelerated)} aria-valuemin={0} aria-valuemax={100} aria-label={skill.title}><i style={{ width: `${skillPercent(skill, accelerated)}%` }} /></div>}
     <small className="tabular topic-meta">
-      {state === 'mastered' ? uiText("Освоено практикой") : state === 'confirmed' ? null : tr(currentLocale(), `Итерации ${skill.completedIterations}/${ITERATIONS} · задачи ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations)}`, `Étapes ${skill.completedIterations}/${ITERATIONS} · exercices ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations)}`, `المراحل ${skill.completedIterations}/${ITERATIONS} · التمارين ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations)}`)}
+      {state === 'mastered' ? uiText("Освоено практикой") : state === 'confirmed' ? null : tr(currentLocale(), `Итерации ${skill.completedIterations}/${accelerated ? 2 : ITERATIONS} · задачи ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations, accelerated)}`, `Étapes ${skill.completedIterations}/${accelerated ? 2 : ITERATIONS} · exercices ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations, accelerated)}`, `المراحل ${skill.completedIterations}/${accelerated ? 2 : ITERATIONS} · التمارين ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations, accelerated)}`)}
       {diagnostic && <span className={`diag-chip ${skill.confirmedByDiagnostic ? 'ok' : 'gap'}`} title={uiText("Результат первичной диагностики по теме")}>{uiText("диагностика")} {diagnostic}</span>}
       {retake && <span className="retake-meta">{retakeTimes(retake)}</span>}
       {skillClosed(skill) && <button className="secondary retake-button" disabled={practiceOpen} onClick={() => onRetake(skill.skillCode)} title={practiceOpen ? uiText("Повторить тему можно после тренировочной аттестации") : lag > 0 ? lagText(lag) : uiText("Три задачи по теме: от простой к сложной. На освоение темы не влияет.")}><Icon name="refresh" size={14} /> {uiText("Повторить")}</button>}
@@ -1485,8 +1504,8 @@ function ClosedTopics({ skills, onReopen }: { skills: SkillProgress[]; onReopen:
   return <details className="closed-topics">
     <summary className="small"><b>{uiText("Закрытые темы:")}</b> {closed.length}</summary>
     <ul>{closed.map(s => <li key={s.skillCode}>
-      <span className="small">{s.title} <span className="muted">{s.mastered ? uiText("освоена") : uiText("подтверждена диагностикой")}</span></span>
-      <button type="button" className="ghost danger small-button" onClick={() => onReopen(s)} title={uiText("Тема начнётся у студента заново: 3 + 2 + 1 задачи")}>{uiText("Снять освоение")}</button>
+      <span className="small">{s.title} <span className="muted">{s.mastered ? s.completedIterations === 2 ? tr(currentLocale(), 'освоена ускоренно', 'maîtrisée en mode accéléré', 'مكتملة بالوضع السريع') : uiText("освоена") : uiText("подтверждена диагностикой")}</span></span>
+      <button type="button" className="ghost danger small-button" onClick={() => onReopen(s)} title={tr(currentLocale(), 'Тема начнётся заново по текущему режиму студента', 'La notion recommencera selon le mode actuel de l’élève', 'الموضوع حيبدأ من جديد حسب وضع الطالب الحالي')}>{uiText("Снять освоение")}</button>
     </li>)}</ul>
   </details>
 }
@@ -1629,7 +1648,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
     reloadProgress(); open(lesson, true)
   }
   async function reopen(skill: SkillProgress) {
-    if (!window.confirm(tr(currentLocale(), `Снять освоение темы «${skill.title}» у студента ${student.displayName}? Тема начнётся заново: 3 + 2 + 1 задачи в ближайших уроках. Решённые задачи и баллы останутся, XP за тему вернётся при новом освоении. Отменить это кнопкой нельзя.`, `Retirer la maîtrise de « ${skill.title} » à ${student.displayName} ? La notion recommencera avec 3 + 2 + 1 exercices. Les solutions et les points restent ; les XP seront rendus après une nouvelle maîtrise. Cette action ne peut pas être annulée par un bouton.`, `تلغي إتقان «${skill.title}» للطالب ${student.displayName}؟ الموضوع حيبدأ من جديد بـ 3 + 2 + 1 تمارين. الحلول والدرجات بتبقى، وXP الموضوع برجع بعد الإتقان من جديد. ما في زر للتراجع عن الخطوة دي.`))) return
+    if (!window.confirm(tr(currentLocale(), `Снять освоение темы «${skill.title}» у студента ${student.displayName}? Тема начнётся заново по текущему режиму студента. Решённые задачи и баллы останутся, XP за тему вернётся при новом освоении. Отменить это кнопкой нельзя.`, `Retirer la maîtrise de « ${skill.title} » à ${student.displayName} ? La notion recommencera selon le mode actuel de l’élève. Les solutions et les points restent ; les XP seront rendus après une nouvelle maîtrise. Cette action ne peut pas être annulée par un bouton.`, `تلغي إتقان «${skill.title}» للطالب ${student.displayName}؟ الموضوع حيبدأ من جديد حسب وضع الطالب الحالي. الحلول والدرجات بتبقى، وXP الموضوع برجع بعد الإتقان من جديد. ما في زر للتراجع عن الخطوة دي.`))) return
     const result = await request(() => post<{ skillCode: string }>(`/admin/students/${student.id}/topics/${encodeURIComponent(skill.skillCode)}/reopen`))
     if (!result) return
     toast({ tone: 'info', icon: 'refresh', title: uiText("Освоение снято"), text: tr(currentLocale(), `«${skill.title}» начнётся заново в ближайшем уроке`, `« ${skill.title} » recommencera au prochain cours`, `«${skill.title}» حيبدأ من جديد في الدرس الجاي`) })

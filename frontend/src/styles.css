@@ -1685,3 +1685,6 @@ html :is(code, pre, kbd, samp, .code-editor, .cm-editor, .console-out, .parsons-
 }
 .board-live-link { display:inline-flex; align-items:center; gap:7px; color:var(--brand); font-weight:700; text-decoration:none }
 #board-live-tests { scroll-margin-top:6rem }
+
+.accelerated-mode { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.accelerated-mode p { margin: 5px 0 0; }

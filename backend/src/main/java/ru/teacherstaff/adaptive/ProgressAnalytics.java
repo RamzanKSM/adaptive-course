@@ -53,6 +53,21 @@ class ProgressAnalytics {
         this.clock = clock;
     }
 
+    /** Record the current mode for topics with progress, including previously recorded topics reset to zero. */
+    static void snapshotMode(JdbcTemplate db, long user, Language lang) {
+        db.update("""
+            insert into accelerated_progress_history(user_id,skill_code,completed,successes,mastered,accelerated)
+            select x.user_id,x.skill_code,x.completed_iterations,x.iteration_successes,x.mastered,sl.accelerated_mode
+            from student_skills x join skills s on s.code=x.skill_code
+            join student_languages sl on sl.user_id=x.user_id and sl.language=s.language
+            where x.user_id=? and s.language=?
+              and (x.completed_iterations<>0 or x.iteration_successes<>0 or x.mastered<>0
+                   or exists(select 1 from accelerated_progress_history h where h.user_id=x.user_id and h.skill_code=x.skill_code))
+              and not exists(select 1 from accelerated_progress_history h where h.id=(select max(h2.id) from accelerated_progress_history h2 where h2.user_id=x.user_id and h2.skill_code=x.skill_code)
+                  and h.completed=x.completed_iterations and h.successes=x.iteration_successes and h.mastered=x.mastered and h.accelerated=sl.accelerated_mode)
+            """, user, lang.name());
+    }
+
     static LocalDate day(long epochSecond) {
         return LocalDate.ofEpochDay(Math.floorDiv(epochSecond, DAY));
     }
@@ -244,11 +259,24 @@ class ProgressAnalytics {
                         if (before.completed() == 0) s.firstIteration[topic] = task.getValue().at();
                     }
                     state[topic] = after;
-                    s.steps.add(new Step(task.getValue().at(), topic, after.completed(), after.successes()));
+                    s.steps.add(new Step(task.getValue().at(), topic, after.completed(), after.successes(), after.mastered(), false));
                 }
         }
         for (int topic : s.reopens.keySet()) reopen(s, topic, Long.MAX_VALUE, reopened, state);
+        // Legacy replay stops at each topic's first actual snapshot; stable sort preserves snapshot id order.
+        var firstSnapshot = new HashMap<Integer, Long>();
+        for (var step : s.snapshots) firstSnapshot.putIfAbsent(step.topic(), step.at());
+        s.steps.removeIf(step -> firstSnapshot.containsKey(step.topic()) && step.at() >= firstSnapshot.get(step.topic()));
+        s.steps.addAll(s.snapshots);
         s.steps.sort(Comparator.comparingLong(Step::at));
+        Arrays.fill(s.firstIteration, Long.MAX_VALUE);
+        int[] previous = new int[topicCount];
+        for (var step : s.steps) {
+            int i = step.topic();
+            if (step.completed() == 0 && !step.mastered()) s.firstIteration[i] = Long.MAX_VALUE;
+            else if (previous[i] == 0 && s.firstIteration[i] == Long.MAX_VALUE) s.firstIteration[i] = step.at();
+            previous[i] = step.completed();
+        }
 
         for (var l : s.lessons) {
             if (l.startedAt() != null) {
@@ -274,7 +302,7 @@ class ProgressAnalytics {
             any = true;
             state[topic] = IterationRule.Topic.NEW;
             s.firstIteration[topic] = Long.MAX_VALUE;
-            s.steps.add(new Step(reopen.at(), topic, 0, 0));
+            s.steps.add(new Step(reopen.at(), topic, 0, 0, false, false));
         }
         return any;
     }
@@ -562,6 +590,14 @@ class ProgressAnalytics {
                      }
                  },
                  scope.with(language));
+        db.query("select h.user_id,h.skill_code," + epoch("h.created_at") + ",h.completed,h.successes,h.mastered,h.accelerated from accelerated_progress_history h join skills k on k.code=h.skill_code where k.language=?" + scope.on("h.user_id") + " order by h.id",
+                 (RowCallbackHandler) rs -> {
+                     var student = students.get(rs.getLong(1));
+                     Integer i = topicIndex.get(rs.getString(2));
+                     Long at = epoch(rs, 3);
+                     if (student != null && i != null && at != null)
+                         student.snapshots.add(new Step(at, i, rs.getInt(4), rs.getInt(5), rs.getInt(6) != 0, rs.getInt(7) != 0));
+                 }, scope.with(language));
         db.query("select l.user_id," + epoch("m.created_at") + "/86400 as day,max(" + epoch("m.created_at") + ") from chat_messages m join lessons l on l.id=m.lesson_id where l.language=? and m.role='STUDENT'"
                          + scope.on("l.user_id") + " group by l.user_id,day",
                  (RowCallbackHandler) rs -> {
@@ -636,7 +672,7 @@ class ProgressAnalytics {
     /**
      * A topic's practice after a credited task, at the moment of that task's pass.
      */
-    record Step(long at, int topic, int completed, int successes) {
+    record Step(long at, int topic, int completed, int successes, boolean mastered, boolean accelerated) {
     }
 
     /**
@@ -674,6 +710,7 @@ class ProgressAnalytics {
         final Set<Long> activeDays = new HashSet<>();
         final List<Credit> credits = new ArrayList<>();
         final List<Step> steps = new ArrayList<>();
+        final List<Step> snapshots = new ArrayList<>();
         Language sessionCourse;
         Long diagnosticAt, firstLessonAt, lastActivityAt;
         Long chatLast;
@@ -732,6 +769,7 @@ class ProgressAnalytics {
      */
     private static final class Cursor {
         final int[] completed, successes;
+        final boolean[] mastered, accelerated;
         private final Student s;
         private int next;
         private long until = Long.MIN_VALUE;
@@ -740,6 +778,8 @@ class ProgressAnalytics {
             this.s = s;
             completed = new int[s.confirmed.length];
             successes = new int[s.confirmed.length];
+            mastered = new boolean[s.confirmed.length];
+            accelerated = new boolean[s.confirmed.length];
         }
 
         /**
@@ -751,16 +791,20 @@ class ProgressAnalytics {
                 var step = s.steps.get(next++);
                 completed[step.topic()] = step.completed();
                 successes[step.topic()] = step.successes();
+                mastered[step.topic()] = step.mastered();
+                accelerated[step.topic()] = step.accelerated();
             }
             return this;
         }
 
         double share(int topic) {
+            if (mastered[topic]) return 1;
+            if (accelerated[topic]) return Math.min(1, (Math.min(completed[topic], 2) + Math.min(successes[topic], 1)) / 2.0);
             return IterationRule.share(completed[topic], successes[topic]);
         }
 
         boolean mastered(int topic) {
-            return completed[topic] >= ApiController.ITERATION_TASKS.length;
+            return mastered[topic];
         }
 
         boolean confirmed(int topic) {

@@ -57,6 +57,13 @@ public final class IterationHistoryRestore {
              var update = connection.prepareStatement("insert into student_skills(user_id,skill_code,completed_iterations,iteration_successes,first_iteration_lesson_number,mastered) values(?,?,?,?,?,?) on conflict(user_id,skill_code) do update set completed_iterations=excluded.completed_iterations,iteration_successes=excluded.iteration_successes,first_iteration_lesson_number=excluded.first_iteration_lesson_number,mastered=excluded.mastered")) {
             for (var entry : history.entrySet()) {
                 var key = entry.getKey();
+                // Preserve the iteration in which a task was originally earned across mode changes.
+                try (var check = connection.prepareStatement("select exists(select 1 from student_languages x join skills s on s.language=x.language where x.user_id=? and s.code=? and x.iteration_ledger_initialized=1)")) {
+                    check.setLong(1, key.user()); check.setString(2, key.skill());
+                    try (var rs = check.executeQuery()) {
+                        if (rs.next() && rs.getInt(1) == 1) continue;
+                    }
+                }
                 delete.setLong(1, key.user());
                 delete.setString(2, key.skill());
                 delete.executeUpdate();
@@ -85,6 +92,10 @@ public final class IterationHistoryRestore {
                 update.executeUpdate();
             }
         }
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+        var accelerated = new AcceleratedProgress(jdbc);
+        var topics = jdbc.queryForList("select p.user_id,p.skill_code from student_skills p join skills s on s.code=p.skill_code join student_languages l on l.user_id=p.user_id and l.language=s.language where l.iteration_ledger_initialized=1");
+        for (var topic : topics) accelerated.project(((Number) topic.get("user_id")).longValue(), (String) topic.get("skill_code"), true);
     }
 
     private record Key(long user, String skill) {
