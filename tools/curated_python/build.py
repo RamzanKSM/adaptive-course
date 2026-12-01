@@ -77,6 +77,7 @@ class OutputTask:
     constructs: list[str] = field(default_factory=list)       # platform-enforced: if, for, while, function, list, …
     # Extra structure checks: (ast node class name, message), or ("re:<regex>", message) matched against the source
     # with comments removed — for what is not a node type of its own: @property, super(), finally, __init__.
+    # "classattr:ClassName:attribute" checks a direct class-body Assign or AnnAssign via AST.
     must_use: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -192,11 +193,30 @@ STRUCTURE_CHECK = '''    if not any(isinstance(node, ast.{node}) for node in ast
 PATTERN_CHECK = '''    if not re.search({pattern!r}, "\\n".join(line.split("#")[0] for line in source.splitlines())):
         raise AssertionError({message!r})
 '''
+CLASS_ATTRIBUTE_CHECK = '''    if not any(
+        isinstance(cls, ast.ClassDef) and cls.name == {class_name!r} and
+        any((isinstance(item, ast.Assign) and any(isinstance(target, ast.Name) and target.id == {attribute!r} for target in item.targets)) or
+            (isinstance(item, ast.AnnAssign) and item.value is not None and isinstance(item.target, ast.Name) and item.target.id == {attribute!r})
+            for item in cls.body)
+        for cls in ast.walk(tree)
+    ):
+        raise AssertionError({message!r})
+'''
 
 
 def structure_checks(must_use: list[tuple[str, str]]) -> str:
-    return "".join(PATTERN_CHECK.format(pattern=node[3:], message=message) if node.startswith("re:")
-                   else STRUCTURE_CHECK.format(node=node, message=message) for node, message in must_use)
+    checks = []
+    for node, message in must_use:
+        if node.startswith("re:"):
+            checks.append(PATTERN_CHECK.format(pattern=node[3:], message=message))
+        elif node.startswith("classattr:"):
+            _, class_name, attribute = node.split(":")
+            if not class_name.isidentifier() or not attribute.isidentifier():
+                raise ValueError(f"Invalid class attribute check: {node}")
+            checks.append(CLASS_ATTRIBUTE_CHECK.format(class_name=class_name, attribute=attribute, message=message))
+        else:
+            checks.append(STRUCTURE_CHECK.format(node=node, message=message))
+    return "".join(checks)
 
 
 def starter_lines(task: OutputTask, values: dict[str, str]) -> str:
