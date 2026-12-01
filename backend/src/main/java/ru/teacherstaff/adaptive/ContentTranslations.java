@@ -17,6 +17,7 @@ final class ContentTranslations {
     private static final java.util.Set<String> WARMING = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.Map<String, Long> LAST_WARM = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<String> WARMING_ITEMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Map<String, Long> ITEM_ATTEMPTS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ThreadPoolExecutor ITEM_WARMER = new java.util.concurrent.ThreadPoolExecutor(
             1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(128),
             BackgroundThreads.named("translation-item-warm"), new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
@@ -91,6 +92,19 @@ final class ContentTranslations {
         return cachedText(source, "task-statement", literals, () -> taskStatement(source, taskId));
     }
 
+    // Board items also include bank tasks without structured checks. Keep this policy
+    // separate from lessons: a plain narrative is useful to translate, but an
+    // unmarked output example cannot safely be distinguished from prose.
+    String cachedBoardStatement(String source, Object taskId) {
+        if (source == null || "ru".equals(locale(LocaleContextHolder.getLocale()))) return source;
+        var literals = taskId == null ? new java.util.ArrayList<String>() : new java.util.ArrayList<>(taskLiterals(taskId));
+        var quotes = java.util.regex.Pattern.compile("\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|«[^»\\r\\n]+»|“[^”\\r\\n]+”").matcher(source);
+        while (quotes.find()) literals.add(quotes.group());
+        var output = java.util.regex.Pattern.compile("(?imu)(?:вывод|результат|напечата(?:й|ет)|вывед(?:и|ет))[^\\n]{0,100}:[ \\t]*\\r?\\n(?:[ \\t]*\\r?\\n)*((?![ \\t]*```|[ \\t]*#)[^\\r\\n]+(?:\\r?\\n(?![ \\t]*(?:\\r?$|#|```))[^\\r\\n]+)*)").matcher(source);
+        while (output.find()) literals.add(output.group(1));
+        return cachedText(source, "task-statement", literals, () -> text(source, "task-statement", literals));
+    }
+
     private String cachedText(String source, String kind, java.util.List<String> literals, Runnable warm) {
         if (source == null || source.isEmpty()) return source;
         String language = locale(LocaleContextHolder.getLocale());
@@ -100,15 +114,20 @@ final class ContentTranslations {
         var rows = db.queryForList("select translated_text from content_translations where source_hash=? and locale=? and kind=?", String.class, hash, language, kind);
         if (!rows.isEmpty()) return rows.getFirst();
         String key = language + ":" + kind + ":" + hash;
-        if (tutor instanceof CodexAppServerTutor && WARMING_ITEMS.add(key)) {
+        long now = System.currentTimeMillis();
+        ITEM_ATTEMPTS.entrySet().removeIf(entry -> now - entry.getValue() > 300_000);
+        if (tutor instanceof CodexAppServerTutor && now - ITEM_ATTEMPTS.getOrDefault(key, 0L) > 300_000 && WARMING_ITEMS.add(key)) {
+            ITEM_ATTEMPTS.put(key, now);
             try {
                 ITEM_WARMER.execute(() -> {
                     try {
                         LocaleContextHolder.setLocale(Locale.forLanguageTag(language));
                         warm.run();
+                        var translated = db.queryForList("select translated_text from content_translations where source_hash=? and locale=? and kind=?", String.class, hash, language, kind);
+                        if (!translated.isEmpty()) ITEM_ATTEMPTS.remove(key);
                     } finally { LocaleContextHolder.resetLocaleContext(); WARMING_ITEMS.remove(key); }
                 });
-            } catch (java.util.concurrent.RejectedExecutionException ignored) { WARMING_ITEMS.remove(key); }
+            } catch (java.util.concurrent.RejectedExecutionException ignored) { WARMING_ITEMS.remove(key); ITEM_ATTEMPTS.remove(key); }
         }
         return source;
     }

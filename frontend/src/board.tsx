@@ -101,6 +101,7 @@ export const STATION_BOARD_API: BoardTestApi = { base: '/station/tests', headers
 
 /** Polls GET /board/current while a student is signed in. set() replaces the state at once and drops answers already on the way. */
 export function useBoardCurrent(enabled: boolean) {
+  const { locale } = useLocale()
   const [current, setCurrent] = useState<BoardCurrent | null>(null)
   const seq = useRef(0), polling = useRef(false)
   const period = current?.test ? BOARD_ACTIVE_POLL_MS : STUDENT_POLL_MS
@@ -121,7 +122,7 @@ export function useBoardCurrent(enabled: boolean) {
     }
     void tick()
     return () => { alive = false; clearTimeout(timer) }
-  }, [enabled, period])
+  }, [enabled, period, locale])
   const set = useCallback((value: BoardCurrent | null) => { seq.current++; setCurrent(value) }, [])
   return [current, set] as const
 }
@@ -203,6 +204,8 @@ type RunKind = 'code' | 'fix'
 export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BOARD_API }: { test: BoardStudentTest; name: string; onFinished: () => void; endpoints?: BoardTestApi }) {
   useLocale() // Re-render translated labels as the selected language and catalog change.
   const [items, setItems] = useState(test.items)
+  // Polls can provide translated text while the assignment revision stays the same.
+  const displayedItems = useMemo(() => new Map(test.items.map(item => [itemKey(item), item])), [test.items])
   const initialAnswer = (item: BoardStudentItem, answers: BoardAnswers) => {
     const saved = answers[itemKey(item)]
     return item.kind === 'parsons' ? placedOf(item, Array.isArray(saved) ? saved : undefined)
@@ -303,12 +306,13 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   useEffect(() => {
     const next = test.revision ?? 0
     if (next === revision.current || !test.items?.length) return
+    const previousRevision = revision.current
     revision.current = next
     setFinishRevision(null)
     setFinishStyle([])
     setStyleRuns({})
-    const before = new Map(items.map(i => [itemKey(i), JSON.stringify(i)]))
-    const replacedItems = test.items.filter(i => before.has(itemKey(i)) && before.get(itemKey(i)) !== JSON.stringify(i))
+    const before = new Set(items.map(itemKey))
+    const replacedItems = test.items.filter(i => before.has(itemKey(i)) && (i.replacedRevision ?? 0) > previousRevision)
     const added = test.items.filter(i => !before.has(itemKey(i)))
     setItems(test.items)
     setAnswers(current => {
@@ -371,7 +375,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
             const source = answers[itemKey(item)]
             if (item.kind === 'parsons' || typeof source !== 'string' || !touched(item)) return []
             const warnings = checkCodeStyle(item.language, source)
-            return warnings.length ? [{ key: itemKey(item), title: `${index + 1}. ${item.title || kindLabel(item.kind)}`, warnings }] : []
+            return warnings.length ? [{ key: itemKey(item), title: `${index + 1}. ${displayedItems.get(itemKey(item))?.title || item.title || kindLabel(item.kind)}`, warnings }] : []
           }))
           setFinishRevision(revision.current)
         }}><Icon name="flag" size={18} /> {finishText}</button>
@@ -383,11 +387,12 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     <div className="board-body">
       {items.map((item, i) => {
         const next = items[i + 1], prev = items[i - 1]
+        const { title, statement } = displayedItems.get(itemKey(item)) ?? item
         const head = <>
           <p className="board-item-eyebrow">{items.length > 1 && tr(currentLocale(), `${i + 1} из ${items.length} · `, `${i + 1} sur ${items.length} · `, `${i + 1} من ${items.length} · `)}{kindLabel(item.kind)}</p>
-          {item.title && <h2 className="board-task-title">{item.title}</h2>}
+          {title && <h2 className="board-task-title">{title}</h2>}
           {item.kind === 'fix' && <p className="board-callout"><Icon name="target" size={22} /> {uiText("В программе есть ошибка: она работает не так, как требует условие. Найди и исправь её.")}</p>}
-          {item.statement && <div className="board-statement"><Markdown>{item.statement}</Markdown></div>}
+          {statement && <div className="board-statement"><Markdown>{statement}</Markdown></div>}
         </>
         return <section key={itemKey(item)} id={`board-panel-${itemKey(item)}`} className={`board-item ${items.length > 1 ? 'has-nav' : ''}`} hidden={item !== active}
           role={items.length > 1 ? 'tabpanel' : undefined} aria-labelledby={items.length > 1 ? `board-tab-${itemKey(item)}` : undefined} aria-label={items.length > 1 ? undefined : kindLabel(item.kind)}>

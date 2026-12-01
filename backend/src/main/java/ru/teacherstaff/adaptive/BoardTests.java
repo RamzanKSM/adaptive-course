@@ -881,7 +881,7 @@ class BoardTests implements DisposableBean {
                 code = placed.isEmpty() ? null : BoardItems.assemble((String) item.get("before"), placed.stream().map(texts::get).toList(), (String) item.get("after"));
                 if (item.get("extraLineId") != null) extraUsed = placed.contains(item.get("extraLineId"));
             } else code = answer instanceof String text && !text.isBlank() ? text : null;
-            report.add(obj("kind", kind, "itemKey", key, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedTaskStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"), "answer", code,
+            report.add(obj("kind", kind, "itemKey", key, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedBoardStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"), "answer", code,
                            "verdict", score >= 1 ? BoardAssessment.RIGHT : score > 0 ? BoardAssessment.PARTLY : "неверно", "passed", Boolean.TRUE.equals(result.get("passed")),
                            "check", result.get("output"), "extraUsed", extraUsed));
         }
@@ -910,7 +910,8 @@ class BoardTests implements DisposableBean {
         for (var item : items(t)) {
             String kind = (String) item.get("kind");
             String key = itemKey(item);
-            var view = obj("kind", kind, "itemKey", key, "title", translations.text((String) item.get("title"), "task-title", List.of()), "statement", translations.taskStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"));
+            var view = obj("kind", kind, "itemKey", key, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedBoardStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"));
+            if (item.get("replacedRevision") != null) view.put("replacedRevision", item.get("replacedRevision"));
             switch (kind) {
                 case "parsons" -> {
                     view.put("before", item.get("before"));

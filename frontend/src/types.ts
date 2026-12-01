@@ -170,10 +170,10 @@ export type BoardFormat = 'TEST' | 'ATTESTATION'
 /** A movable line of «Собери программу»: text with its original indentation. */
 export interface BoardLine { id: string; text: string }
 /** One item of the student's view; never the solution order, which line is extra, the reference or the bug description. */
-export type BoardStudentItem =
+export type BoardStudentItem = { replacedRevision?: number } & (
   | { itemKey?: string; kind: 'parsons'; title: string; statement: string; language: CourseLanguage; before: string; after: string; lines: BoardLine[]; extraLines: number }
   | { itemKey?: string; kind: 'fix'; title: string; statement: string; language: CourseLanguage; program: string }
-  | { itemKey?: string; kind: 'code'; title: string; statement: string; language: CourseLanguage; starterCode?: string | null; bankTask?: boolean }
+  | { itemKey?: string; kind: 'code'; title: string; statement: string; language: CourseLanguage; starterCode?: string | null; bankTask?: boolean })
 /** Only the chosen kinds: code/fix — the program text, parsons — ids of the placed lines in the student's order. */
 export interface BoardAnswers { [key: string]: string | string[] | null | undefined; code?: string | null; fix?: string | null; parsons?: string[] | null }
 /** The student's view: never the checks, scores, grades or the assessment. now — the server clock. */

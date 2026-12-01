@@ -12,6 +12,38 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class ContentTranslationsTest {
+    @Test void boardPlainNarrativeUsesCacheWithoutStructuredOutput() {
+        var db = mock(JdbcTemplate.class);
+        LocaleContextHolder.setLocale(Locale.FRENCH);
+        String source = "Посчитай сумму чисел массива.";
+        when(db.queryForList(contains("content_translations"), eq(String.class), eq(Hashing.sha256(source + "\u0000")), eq("fr"), eq("task-statement")))
+                .thenReturn(List.of("Calcule la somme des nombres du tableau."));
+        assertEquals("Calcule la somme des nombres du tableau.", new ContentTranslations(db).cachedBoardStatement(source, 42L));
+    }
+
+    @Test void boardProtectsQuotedOutputAndCodeAndSkipsUnmarkedOutput() {
+        var db = mock(JdbcTemplate.class);
+        var tutor = mock(CodexAppServerTutor.class);
+        when(db.queryForList(anyString(), eq(String.class), any())).thenReturn(List.of());
+        when(db.queryForList(anyString(), eq(String.class), any(), any(), any())).thenReturn(List.of());
+        var called = new java.util.concurrent.CountDownLatch(2);
+        when(tutor.translateText(anyList(), eq("fr"))).thenAnswer(call -> {
+            List<String> texts = call.getArgument(0);
+            assertFalse(texts.getFirst().contains("Привет"));
+            assertFalse(texts.getFirst().contains("print"));
+            assertFalse(texts.getFirst().contains("Готово"));
+            called.countDown();
+            return texts;
+        });
+        LocaleContextHolder.setLocale(Locale.FRENCH);
+        var translations = new ContentTranslations(db, tutor);
+        String source = "Выведи «Привет» с помощью `print()`";
+        assertEquals(source, translations.cachedBoardStatement(source, 7L));
+        String ambiguous = "Программа выводит:\nГотово";
+        assertEquals(ambiguous, translations.cachedBoardStatement(ambiguous, 8L));
+        assertDoesNotThrow(() -> assertTrue(called.await(2, java.util.concurrent.TimeUnit.SECONDS)));
+        verify(tutor, times(2)).translateText(anyList(), eq("fr"));
+    }
     @Test void cachedTitleReturnsBeforeSlowModel() {
         var db = mock(JdbcTemplate.class);
         var tutor = mock(CodexAppServerTutor.class);

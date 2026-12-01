@@ -1,4 +1,4 @@
-import { currentLocale, tr } from './locale'
+import { currentLocale, tr, useLocale } from './locale'
 import { uiText } from './uiText'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, post } from './api'
@@ -19,6 +19,7 @@ const COURSE: Record<string, string> = { JAVA: 'Java', PYTHON: 'Python' }
  * onTeacherLogin — the usual login form.
  */
 export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () => void; onGone: () => void }) {
+  const { locale } = useLocale()
   const [current, setCurrent] = useState<StationCurrent | null>(null)
   const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
@@ -45,7 +46,7 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
     }
     void tick()
     return () => { alive = false; clearTimeout(timer) }
-  }, [done, onGone, period])
+  }, [done, onGone, period, locale])
   // The running test disappeared (the teacher finished or removed it, the time ran out): it is over for this screen too.
   useEffect(() => {
     if (current?.test) { running.current = current.test.id; attestation.current = isAttestation(current.test) }
