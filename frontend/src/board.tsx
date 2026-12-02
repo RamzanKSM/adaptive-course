@@ -129,6 +129,7 @@ export function useBoardCurrent(enabled: boolean) {
 
 /** «Тебя вызвали к доске» (or «на аттестацию»): over any page while the call is active. */
 export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCurrent['call']>; onStarted: (test: BoardStudentTest) => void }) {
+  useLocale()
   const now = useNow()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -139,6 +140,7 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
   // The test starts at the board station: this browser only tells the student to go there. An attestation always starts here.
   if (call.canStart === false && !attest) return <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-call-title">
     <div className="board-call">
+      <div className="board-call-locale"><LocaleSwitch preserveState /></div>
       <span className="board-call-icon"><Icon name="flag" size={30} /></span>
       <p className="eyebrow">{uiText("Ответ у доски")}</p>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызывают к доске")}</h2>
@@ -154,6 +156,7 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
   }
   if (attest) return <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-call-title">
     <div className="board-call">
+      <div className="board-call-locale"><LocaleSwitch preserveState /></div>
       <span className="board-call-icon"><Icon name="award" size={30} /></span>
       <p className="eyebrow">{uiText("Аттестация")}</p>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызвали на аттестацию")}</h2>
@@ -165,6 +168,7 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
   </div>
   return <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-call-title">
     <div className="board-call">
+      <div className="board-call-locale"><LocaleSwitch preserveState /></div>
       <span className="board-call-icon"><Icon name="flag" size={30} /></span>
       <p className="eyebrow">{uiText("Ответ у доски")}</p>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызвали к доске")}</h2>
@@ -202,7 +206,7 @@ type RunKind = 'code' | 'fix'
  * Nothing here shows the solution, the checks or a grade.
  */
 export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BOARD_API }: { test: BoardStudentTest; name: string; onFinished: () => void; endpoints?: BoardTestApi }) {
-  useLocale() // Re-render translated labels as the selected language and catalog change.
+  const { locale } = useLocale() // Re-render translated labels as the selected language and catalog change.
   const [items, setItems] = useState(test.items)
   // Polls can provide translated text while the assignment revision stays the same.
   const displayedItems = useMemo(() => new Map(test.items.map(item => [itemKey(item), item])), [test.items])
@@ -387,9 +391,14 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     <div className="board-body">
       {items.map((item, i) => {
         const next = items[i + 1], prev = items[i - 1]
-        const { title, statement } = displayedItems.get(itemKey(item)) ?? item
+        const displayed = displayedItems.get(itemKey(item)) ?? item
+        const { title, statement } = displayed
+        const awaitingLocale = test.contentLocale != null && test.contentLocale !== locale
+        const translating = awaitingLocale || displayed.translationStatus === 'pending'
+        const unavailable = !awaitingLocale && displayed.translationStatus === 'unavailable'
         const head = <>
           <p className="board-item-eyebrow">{items.length > 1 && tr(currentLocale(), `${i + 1} из ${items.length} · `, `${i + 1} sur ${items.length} · `, `${i + 1} من ${items.length} · `)}{kindLabel(item.kind)}</p>
+          {item === active && (translating || unavailable) && <p className="board-translation-status" role="status">{translating ? <><span className="spinner" aria-hidden="true" /> {tr(locale, 'Переводим задание…', 'Traduction de l’exercice…', 'جاري ترجمة السؤال…')}</> : tr(locale, 'Перевод пока недоступен. Показан исходный текст.', 'Traduction indisponible pour le moment. Le texte original est affiché.', 'الترجمة غير متاحة حالياً. النص الأصلي ظاهر.')}</p>}
           {title && <h2 className="board-task-title">{title}</h2>}
           {item.kind === 'fix' && <p className="board-callout"><Icon name="target" size={22} /> {uiText("В программе есть ошибка: она работает не так, как требует условие. Найди и исправь её.")}</p>}
           {statement && <div className="board-statement"><Markdown>{statement}</Markdown></div>}

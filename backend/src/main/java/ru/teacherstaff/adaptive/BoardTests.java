@@ -910,7 +910,11 @@ class BoardTests implements DisposableBean {
         for (var item : items(t)) {
             String kind = (String) item.get("kind");
             String key = itemKey(item);
-            var view = obj("kind", kind, "itemKey", key, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedBoardStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"));
+            var title = translations.cachedTextResult((String) item.get("title"), "task-title");
+            var statement = translations.cachedBoardStatementResult((String) item.get("statement"), item.get("taskId"));
+            var view = obj("kind", kind, "itemKey", key, "title", title.text(), "statement", statement.text(), "language", item.get("language"));
+            if ("pending".equals(title.status()) || "pending".equals(statement.status())) view.put("translationStatus", "pending");
+            else if (title.status() != null || statement.status() != null) view.put("translationStatus", "unavailable");
             if (item.get("replacedRevision") != null) view.put("replacedRevision", item.get("replacedRevision"));
             switch (kind) {
                 case "parsons" -> {
@@ -929,7 +933,8 @@ class BoardTests implements DisposableBean {
             shown.put(key, answers.get(key));
         }
         return obj("id", t.get("id"), "status", t.get("status"), "startedAt", t.get("started_at"), "endsAt", t.get("ends_at"), "pausedAt", t.get("paused_at"), "now", iso(now()), "durationSeconds", duration(t),
-                   "items", items, "answers", shown, "revision", revision(t), "format", format(t));
+                   "items", items, "answers", shown, "revision", revision(t), "format", format(t),
+                   "contentLocale", ContentTranslations.locale(org.springframework.context.i18n.LocaleContextHolder.getLocale()));
     }
 
     /**

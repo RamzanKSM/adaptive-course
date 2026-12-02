@@ -59,6 +59,47 @@ class ContentTranslationsTest {
                     () -> assertEquals("Заголовок", new ContentTranslations(db, tutor).cachedText("Заголовок", "task-title")));
         } finally { release.countDown(); }
     }
+    @Test void cachedStateDistinguishesReadyPendingAndFailed() throws Exception {
+        var db = mock(JdbcTemplate.class);
+        var tutor = mock(CodexAppServerTutor.class);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var finished = new java.util.concurrent.CountDownLatch(1);
+        String source = "Уникальный заголовок для проверки состояния";
+        when(db.queryForList(anyString(), eq(String.class), any(), any(), any())).thenReturn(List.of());
+        when(tutor.translateText(anyList(), eq("fr"))).thenAnswer(call -> {
+            started.countDown();
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            finished.countDown();
+            throw new IllegalStateException("translation failed");
+        });
+        LocaleContextHolder.setLocale(Locale.FRENCH);
+        var translations = new ContentTranslations(db, tutor);
+        try {
+            assertEquals("pending", translations.cachedTextResult(source, "test-state").status());
+            assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("pending", translations.cachedTextResult(source, "test-state").status());
+        } finally { release.countDown(); }
+        assertTrue(finished.await(2, java.util.concurrent.TimeUnit.SECONDS));
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+        ContentTranslations.CachedTranslation result;
+        do { result = translations.cachedTextResult(source, "test-state"); Thread.yield(); }
+        while ("pending".equals(result.status()) && System.nanoTime() < deadline);
+        assertEquals("unavailable", result.status());
+        verify(tutor, times(1)).translateText(anyList(), eq("fr"));
+    }
+
+    @Test void identicalCachedTextAndRussianAreReady() {
+        var db = mock(JdbcTemplate.class);
+        String source = "print(1)";
+        when(db.queryForList(anyString(), eq(String.class), any(), any(), any())).thenReturn(List.of(source));
+        var translations = new ContentTranslations(db);
+        LocaleContextHolder.setLocale(Locale.FRENCH);
+        assertEquals(new ContentTranslations.CachedTranslation(source, null), translations.cachedTextResult(source, "identical"));
+        LocaleContextHolder.setLocale(Locale.forLanguageTag("ru"));
+        assertEquals(new ContentTranslations.CachedTranslation(source, null), translations.cachedTextResult(source, "identical"));
+    }
+
     @AfterEach void clearLocale() { LocaleContextHolder.resetLocaleContext(); }
 
     @Test void localeAndMissingTranslationFallBackToSource() {

@@ -81,7 +81,13 @@ final class ContentTranslations {
         return text(source, "task-statement", literals);
     }
 
+    record CachedTranslation(String text, String status) {}
+
     String cachedText(String source, String kind) {
+        return cachedTextResult(source, kind).text();
+    }
+
+    CachedTranslation cachedTextResult(String source, String kind) {
         return cachedText(source, kind, java.util.List.of(), () -> text(source, kind, java.util.List.of()));
     }
 
@@ -89,14 +95,18 @@ final class ContentTranslations {
         if (source == null || taskId == null || "ru".equals(locale(LocaleContextHolder.getLocale()))) return source;
         var literals = taskLiterals(taskId);
         if (!safeToTranslate(source, literals, taskId)) return source;
-        return cachedText(source, "task-statement", literals, () -> taskStatement(source, taskId));
+        return cachedText(source, "task-statement", literals, () -> taskStatement(source, taskId)).text();
     }
 
     // Board items also include bank tasks without structured checks. Keep this policy
     // separate from lessons: a plain narrative is useful to translate, but an
     // unmarked output example cannot safely be distinguished from prose.
     String cachedBoardStatement(String source, Object taskId) {
-        if (source == null || "ru".equals(locale(LocaleContextHolder.getLocale()))) return source;
+        return cachedBoardStatementResult(source, taskId).text();
+    }
+
+    CachedTranslation cachedBoardStatementResult(String source, Object taskId) {
+        if (source == null || "ru".equals(locale(LocaleContextHolder.getLocale()))) return new CachedTranslation(source, null);
         var literals = taskId == null ? new java.util.ArrayList<String>() : new java.util.ArrayList<>(taskLiterals(taskId));
         var quotes = java.util.regex.Pattern.compile("\"[^\"\\r\\n]+\"|'[^'\\r\\n]+'|«[^»\\r\\n]+»|“[^”\\r\\n]+”").matcher(source);
         while (quotes.find()) literals.add(quotes.group());
@@ -105,14 +115,14 @@ final class ContentTranslations {
         return cachedText(source, "task-statement", literals, () -> text(source, "task-statement", literals));
     }
 
-    private String cachedText(String source, String kind, java.util.List<String> literals, Runnable warm) {
-        if (source == null || source.isEmpty()) return source;
+    private CachedTranslation cachedText(String source, String kind, java.util.List<String> literals, Runnable warm) {
+        if (source == null || source.isEmpty()) return new CachedTranslation(source, null);
         String language = locale(LocaleContextHolder.getLocale());
-        if ("ru".equals(language)) return source;
+        if ("ru".equals(language)) return new CachedTranslation(source, null);
         var canonical = literals.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
         String hash = Hashing.sha256(source + "\u0000" + String.join("\u0000", canonical));
         var rows = db.queryForList("select translated_text from content_translations where source_hash=? and locale=? and kind=?", String.class, hash, language, kind);
-        if (!rows.isEmpty()) return rows.getFirst();
+        if (!rows.isEmpty()) return new CachedTranslation(rows.getFirst(), null);
         String key = language + ":" + kind + ":" + hash;
         long now = System.currentTimeMillis();
         ITEM_ATTEMPTS.entrySet().removeIf(entry -> now - entry.getValue() > 300_000);
@@ -127,9 +137,9 @@ final class ContentTranslations {
                         if (!translated.isEmpty()) ITEM_ATTEMPTS.remove(key);
                     } finally { LocaleContextHolder.resetLocaleContext(); WARMING_ITEMS.remove(key); }
                 });
-            } catch (java.util.concurrent.RejectedExecutionException ignored) { WARMING_ITEMS.remove(key); ITEM_ATTEMPTS.remove(key); }
+            } catch (java.util.concurrent.RejectedExecutionException ignored) { WARMING_ITEMS.remove(key); }
         }
-        return source;
+        return new CachedTranslation(source, WARMING_ITEMS.contains(key) ? "pending" : "unavailable");
     }
 
     private java.util.List<String> taskLiterals(Object taskId) {

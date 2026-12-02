@@ -170,7 +170,7 @@ export type BoardFormat = 'TEST' | 'ATTESTATION'
 /** A movable line of «Собери программу»: text with its original indentation. */
 export interface BoardLine { id: string; text: string }
 /** One item of the student's view; never the solution order, which line is extra, the reference or the bug description. */
-export type BoardStudentItem = { replacedRevision?: number } & (
+export type BoardStudentItem = { replacedRevision?: number; translationStatus?: 'pending' | 'unavailable' } & (
   | { itemKey?: string; kind: 'parsons'; title: string; statement: string; language: CourseLanguage; before: string; after: string; lines: BoardLine[]; extraLines: number }
   | { itemKey?: string; kind: 'fix'; title: string; statement: string; language: CourseLanguage; program: string }
   | { itemKey?: string; kind: 'code'; title: string; statement: string; language: CourseLanguage; starterCode?: string | null; bankTask?: boolean })
@@ -180,6 +180,7 @@ export interface BoardAnswers { [key: string]: string | string[] | null | undefi
 export interface BoardStudentTest {
   id: Id; status: BoardStatus; startedAt: string; endsAt: string; pausedAt?: string | null; now: string; durationSeconds?: number | null
   items: BoardStudentItem[]; answers: BoardAnswers
+  contentLocale?: string
   /** The test runs in another browser (the board PC): only id, status, startedAt, endsAt and now come with it. */
   elsewhere?: boolean
   /** Bumped when the teacher replaces an item: the screen reloads the replaced items from this view. */

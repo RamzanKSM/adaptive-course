@@ -889,7 +889,8 @@ class BoardTestsIntegrationTest {
     simpleBank(a, "BT_LK");
     long id = call(admin, a).path("id").asLong();
     var started = read(token, post("/api/board/tests/{id}/start", id));
-    assertEquals(Set.of("id", "status", "startedAt", "endsAt", "pausedAt", "now", "durationSeconds", "items", "answers", "revision", "format"), fields(started)); assertEquals(0, started.path("revision").asInt());
+    assertEquals(Set.of("id", "status", "startedAt", "endsAt", "pausedAt", "now", "durationSeconds", "items", "answers", "revision", "format", "contentLocale"), fields(started)); assertEquals(0, started.path("revision").asInt());
+    assertEquals("ru", started.path("contentLocale").asText());
     assertEquals(List.of("parsons", "fix", "code"), started.path("items").findValuesAsText("kind"));
     assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "before", "after", "lines", "extraLines"), fields(started.path("items").get(0)));
     assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "program"), fields(started.path("items").get(1)));

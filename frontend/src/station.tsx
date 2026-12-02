@@ -1,4 +1,4 @@
-import { currentLocale, tr, useLocale } from './locale'
+import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { uiText } from './uiText'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, post } from './api'
@@ -81,6 +81,7 @@ function StationWaiting({ current, failed, onStarted, onTeacherLogin }: { curren
     <header className="station-bar">
       <div className="brand"><span className="logo" aria-hidden="true">R</span><b>Rmzn Tutor</b></div>
       <span className="station-name">{current?.station.name ?? ''}</span>
+      <LocaleSwitch preserveState />
       <button type="button" className="ghost small-button" onClick={onTeacherLogin}><Icon name="user" size={15} /> {uiText("Войти как преподаватель")}</button>
     </header>
     <section className="station-body">
@@ -113,6 +114,7 @@ function StationWaiting({ current, failed, onStarted, onTeacherLogin }: { curren
     </section>
     {confirm && <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="station-confirm-title">
       <div className="board-call">
+        <div className="board-call-locale"><LocaleSwitch preserveState /></div>
         <span className="board-call-icon"><Icon name="flag" size={30} /></span>
         <h2 id="station-confirm-title" className="display small">{confirm.displayName}{uiText(", начинаем?")}</h2>
         <p>{isAttestation(confirm) ? tr(currentLocale(), `Аттестация: одна задача на ${minutesText(attestationMinutes(confirm.durationSeconds))}.`, `Évaluation : un exercice pendant ${minutesText(attestationMinutes(confirm.durationSeconds))}.`, `الامتحان: تمرين واحد لمدة ${minutesText(attestationMinutes(confirm.durationSeconds))}.`)
