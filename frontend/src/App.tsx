@@ -442,12 +442,19 @@ function StudentPage({ request }: { request: Request }) {
   }, [request, course.id, load])
   /** «Тренировочная аттестация»: asked from the lesson or «Темы», confirmed in the dialog; the lesson's task waits meanwhile. */
   const [practiceAsk, setPracticeAsk] = useState(false); const [practiceBusy, setPracticeBusy] = useState(false)
+  const [practiceDates, setPracticeDates] = useState<string[]>([])
+  useEffect(() => {
+    let active = true
+    setPracticeDates([])
+    api<{ dates: string[] }>(withCourse('/attestation-practice/dates', course.id)).then(result => { if (active) setPracticeDates(result.dates) }).catch(() => { if (active) setPracticeDates([]) })
+    return () => { active = false }
+  }, [course.id])
   const askPractice = useCallback(() => setPracticeAsk(true), [])
   const cancelPractice = useCallback(() => setPracticeAsk(false), [])
-  const startPractice = useCallback(async () => {
+  const startPractice = useCallback(async (date: string) => {
     setPracticeBusy(true)
-    const started = await request(() => post<{ practice: Practice }>('/attestation-practice', { language: course.id }))
-    setPracticeBusy(false); setPracticeAsk(false)
+    const started = await request(() => post<{ practice: Practice }>('/attestation-practice', { language: course.id, ...(date ? { date } : {}) }))
+    setPracticeBusy(false); if (started) setPracticeAsk(false)
     if (started) { setTab('lesson'); load() }
   }, [request, course.id, load])
   useEffect(() => { load() }, [load])
@@ -545,7 +552,7 @@ function StudentPage({ request }: { request: Request }) {
   const practiceInfo = progress?.attestationPractice
   const ongoing = openId === null ? null : lesson?.practice ? 'practice' : lesson?.retake ? 'retake' : null
   return <>
-    {practiceAsk && practiceInfo?.available && <PracticeDialog info={practiceInfo} busy={practiceBusy} onStart={startPractice} onCancel={cancelPractice} />}
+    {practiceAsk && practiceInfo && <PracticeDialog info={practiceInfo} dates={practiceDates} busy={practiceBusy} onStart={startPractice} onCancel={cancelPractice} />}
     {progress && <Hud progress={progress} />}
     <nav className="segmented four student-tabs" role="tablist" style={{ '--active': STUDENT_TABS.findIndex(t => t.id === tab) } as CSSProperties}>
       <span className="segmented-thumb" aria-hidden="true" />
@@ -555,13 +562,13 @@ function StudentPage({ request }: { request: Request }) {
     {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.")}</span></div>}
     {ended && !lesson && <div className="lesson-notice" role="status"><Icon name="flag" size={18} /><span>{lessonEndText(ended)}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setEnded(null)}><Icon name="x" size={16} /></button></div>}
     {/* All tabs stay mounted so leaving the lesson does not discard the code in the editor. */}
-    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={openId !== null} ongoing={ongoing} onPractice={askPractice} /></div>
+    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={openId !== null} ongoing={ongoing} practiceDates={practiceDates} onPractice={askPractice} /></div>
     <div hidden={tab !== 'grades'} className={tab === 'grades' ? 'enter' : ''}><GradesView progress={progress} visible={tab === 'grades'} /></div>
     <div hidden={tab !== 'achievements'} className={tab === 'achievements' ? 'enter' : ''}><AchievementsView progress={progress} otherProgress={otherProgress} /></div>
     <div hidden={tab !== 'lesson'} className={tab === 'lesson' ? 'enter' : ''}>
       {state === 'loading' ? <LessonSkeleton lesson={preparing} request={request} onFinished={load} />
         : state === 'failed' ? <section className="empty-state enter"><h2 className="title">{uiText("Не удалось загрузить урок")}</h2><button className="primary" onClick={load}><Icon name="refresh" /> {uiText("Повторить")}</button></section>
-          : <LessonActivity.Provider value={activity}><LessonEdit.Provider value={editActivity}><LessonView lesson={lesson} skillProgress={currentSkill} progress={progress} request={request} refresh={load} onProgress={onProgress} onRetake={startRetake} onPractice={askPractice} /></LessonEdit.Provider></LessonActivity.Provider>}
+          : <LessonActivity.Provider value={activity}><LessonEdit.Provider value={editActivity}><LessonView lesson={lesson} skillProgress={currentSkill} progress={progress} request={request} refresh={load} onProgress={onProgress} onRetake={startRetake} practiceDates={practiceDates} onPractice={askPractice} /></LessonEdit.Provider></LessonActivity.Provider>}
     </div>
   </>
 }
@@ -690,7 +697,7 @@ function LessonSkeleton({ lesson, request, onFinished }: { lesson: Lesson | null
   </section>
 }
 
-function LessonView({ lesson, skillProgress, progress, request, refresh, onProgress, onRetake, onPractice }: { lesson: LearningNext | null; skillProgress?: SkillProgress; progress: Progress | null; request: Request; refresh: () => void; onProgress: (skills: SkillProgress[]) => void; onRetake: (skillCode: string) => void; onPractice: () => void }) {
+function LessonView({ lesson, skillProgress, progress, request, refresh, onProgress, onRetake, practiceDates, onPractice }: { lesson: LearningNext | null; skillProgress?: SkillProgress; progress: Progress | null; request: Request; refresh: () => void; onProgress: (skills: SkillProgress[]) => void; onRetake: (skillCode: string) => void; practiceDates: string[]; onPractice: () => void }) {
   const [working, setWorking] = useState(false)
   const course = useCourse()
   const toast = useToast()
@@ -726,7 +733,7 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
   const title = practice ? tr(currentLocale(), "Тренировочная аттестация", "Évaluation blanche", "امتحان تدريبي") : lesson.skill?.title ?? (lesson.reason === 'COURSE_COMPLETE' ? tr(currentLocale(), "Все темы курса закрыты", "Toutes les notions du cours sont acquises", "كل موضوعات الكورس مكتملة") : lesson.reason === 'HARD_BANK_COMPLETE' ? tr(currentLocale(), "Все hard-задачи решены", "Tous les exercices difficiles sont résolus", "كل التمارين الصعبة اتحلت") : lesson.reason === 'NO_DUE_SKILL' ? tr(currentLocale(), "На сегодня задач больше нет", "Plus d’exercices pour aujourd’hui", "ما في تمارين تانية اليوم") : tr(currentLocale(), "Текущий урок", "Cours en cours", "الدرس الحالي"))
   const practiceInfo = progress?.attestationPractice
   const free = !practice && !lesson.retake
-  const need = free && practiceInfo && !practiceInfo.available ? practiceInfo.needTopics : null
+  const need = free && practiceInfo && !practiceInfo.available && !practiceDates.length ? practiceInfo.needTopics : null
   const retryable = lesson.reason === 'LLM_GENERATION_FAILED_VALIDATION' || lesson.reason === 'RUNNER_UNAVAILABLE' || lesson.reason === 'LLM_RATE_LIMITED'
   const emptyMessage = lesson.reason === 'NO_TASK_AVAILABLE' ? tr(currentLocale(), "Подходящей задачи в банке пока нет. Преподаватель увидит это состояние.", "Aucun exercice adapté dans la banque pour le moment. L’enseignant en sera informé.", "ما في تمرين مناسب في البنك حالياً. الأستاذ حيشوف الحالة دي.")
     : lesson.reason === 'LLM_GENERATION_FAILED_VALIDATION' ? tr(currentLocale(), "Новая задача не прошла проверку. Попробуй запросить её ещё раз.", "Le nouvel exercice n’a pas passé la vérification. Demande-en un autre.", "التمرين الجديد ما اجتاز الفحص. حاول تطلبه تاني.")
@@ -743,7 +750,7 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
         {!!need && <p className="muted small practice-need">{practiceNeedText(need)}</p>}
       </div>
       <div className="lesson-heading-actions">
-        {free && practiceInfo?.available && <button className="secondary" disabled={working} onClick={onPractice} title={tr(currentLocale(), `Одна задача как на аттестации, ${minutesText(practiceInfo.minutes)}, без оценки`, `Un exercice comme à l’évaluation, ${minutesText(practiceInfo.minutes)}, sans note`, `تمرين زي الامتحان، ${minutesText(practiceInfo.minutes)}، بدون درجة`)}><Icon name="award" size={16} /> {uiText("Тренировочная аттестация")}</button>}
+        {free && practiceInfo && (practiceInfo.available || practiceDates.length > 0) && <button className="secondary" disabled={working} onClick={onPractice} title={tr(currentLocale(), `Одна задача как на аттестации, ${minutesText(practiceInfo.minutes)}, без оценки`, `Un exercice comme à l’évaluation, ${minutesText(practiceInfo.minutes)}, sans note`, `تمرين زي الامتحان، ${minutesText(practiceInfo.minutes)}، بدون درجة`)}><Icon name="award" size={16} /> {uiText("Тренировочная аттестация")}</button>}
         <button className="ghost" disabled={working} onClick={() => finish(lesson.lesson, !!lesson.task)}>{working ? <><Spinner /> {uiText("Завершаем…")}</> : <><Icon name="flag" size={16} /> {uiText("Завершить урок")}</>}</button>
       </div>
     </div>
@@ -1072,7 +1079,7 @@ const TOPIC_FILTERS: { id: 'todo' | 'confirmed' | 'mastered' | 'all'; label: str
 
 /** lessonOpen — a lesson of this course is open; ongoing — what that lesson runs now besides its own tasks. */
 type Ongoing = 'practice' | 'retake' | null
-function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, ongoing, onPractice }: { progress: Progress | null; onModeChange: (enabled: boolean) => void; modeBusy: boolean; onRetake: (skillCode: string) => void; lessonOpen: boolean; ongoing: Ongoing; onPractice: () => void }) {
+function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, ongoing, practiceDates, onPractice }: { progress: Progress | null; onModeChange: (enabled: boolean) => void; modeBusy: boolean; onRetake: (skillCode: string) => void; lessonOpen: boolean; ongoing: Ongoing; practiceDates: string[]; onPractice: () => void }) {
   const [filter, setFilter] = useState<(typeof TOPIC_FILTERS)[number]['id']>('todo')
   const course = useCourse()
   if (!progress) return <section><h1 className="display small">{uiText("Темы")}</h1><div className="sk sk-card" /></section>
@@ -1094,7 +1101,7 @@ function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, on
       <Stat icon="flag" label={tr(currentLocale(), `Курс закрыт · ${level.closed} из ${level.topics} тем`, `Cours terminé · ${level.closed} notions sur ${level.topics}`, `الكورس مكتمل · ${level.closed} من ${level.topics} موضوع`)} value={coverage} suffix="%" />
       <Stat icon="award" label={tr(currentLocale(), `Освоено практикой${level.confirmed ? ` · ${level.confirmed} подтверждено диагностикой` : ''}`, `Acquis par la pratique${level.confirmed ? ` · ${level.confirmed} validés par le diagnostic` : ''}`, `مكتمل بالتدريب${level.confirmed ? ` · ${level.confirmed} مؤكد بالتشخيص` : ''}`)} value={level.mastered} />
     </div>
-    <PracticeCard info={progress.attestationPractice} lessonOpen={lessonOpen} ongoing={ongoing} onStart={onPractice} />
+    <PracticeCard info={progress.attestationPractice} dates={practiceDates} lessonOpen={lessonOpen} ongoing={ongoing} onStart={onPractice} />
     <div className="topic-filters" role="tablist" aria-label={uiText("Темы")}>{TOPIC_FILTERS.map(f => <button key={f.id} role="tab" aria-selected={f.id === filter} className={f.id === filter ? 'active' : ''} onClick={() => setFilter(f.id)}>
       {uiText(f.label)}<span className="tabular">{counts[f.id]}</span></button>)}</div>
     {skills.some(skillClosed) && <RetakeLagHint progress={progress} />}
@@ -1242,7 +1249,8 @@ function PracticePlate({ practice, endsAt, timeUp, solvedAt, busy, onFinish }: {
 }
 
 /** Before the start: what the practice is; Esc or a click outside cancels. */
-function PracticeDialog({ info, busy, onStart, onCancel }: { info: AttestationPractice; busy: boolean; onStart: () => void; onCancel: () => void }) {
+function PracticeDialog({ info, dates, busy, onStart, onCancel }: { info: AttestationPractice; dates: string[]; busy: boolean; onStart: (date: string) => void; onCancel: () => void }) {
+  const [date, setDate] = useState(info.available ? '' : dates[0] ?? '')
   const startRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     startRef.current?.focus()
@@ -1255,28 +1263,29 @@ function PracticeDialog({ info, busy, onStart, onCancel }: { info: AttestationPr
       <span className="board-call-icon"><Icon name="award" size={30} /></span>
       <p className="eyebrow">{uiText("Без оценки")}</p>
       <h2 id="practice-dialog-title" className="display small">{uiText("Тренировочная аттестация")}</h2>
-      <p>{uiText("Одна задача как на аттестации:")} {practiceTopics(info)} {uiText("(до «")}{info.levelTitle}»). {minutesText(info.minutes)}{uiText(", помощник закрыт до конца времени. Оценки нет, на прогресс не влияет — можно бросить в любой момент.")}</p>
+      <p>{uiText("Одна задача как на аттестации:")} {date ? tr(currentLocale(), "вариант на выбранную дату", "version pour la date choisie", "نسخة التاريخ المختار") : <>{practiceTopics(info)} {uiText("(до «")}{info.levelTitle}»)</>}. {minutesText(info.minutes)}{uiText(", помощник закрыт до конца времени. Оценки нет, на прогресс не влияет — можно бросить в любой момент.")}</p>
+      {dates.length > 0 && <label className="practice-date"><span>{tr(currentLocale(), "Вариант аттестации", "Version de l’évaluation", "نسخة الامتحان")}</span><select value={date} disabled={busy} onChange={e => setDate(e.target.value)}>{info.available && <option value="">{tr(currentLocale(), "По пройденным темам", "Selon les notions étudiées", "حسب المواضيع المدروسة")}</option>}{dates.map(d => <option key={d} value={d}>{new Date(`${d}T12:00:00`).toLocaleDateString(currentLocale(), { day: "numeric", month: "long", year: "numeric" })}</option>)}</select></label>}
       <div className="board-confirm-actions">
         <button type="button" className="ghost big" disabled={busy} onClick={onCancel}>{uiText("Отмена")}</button>
-        <button type="button" ref={startRef} className="primary big" disabled={busy} onClick={onStart}>{busy ? <><Spinner /> {uiText("Начинаем…")}</> : <>{uiText("Начать")} <Icon name="arrow" /></>}</button>
+        <button type="button" ref={startRef} className="primary big" disabled={busy} onClick={() => onStart(date)}>{busy ? <><Spinner /> {uiText("Начинаем…")}</> : <>{uiText("Начать")} <Icon name="arrow" /></>}</button>
       </div>
     </div>
   </div>
 }
 
 /** «Темы»: the start (or what is left before it opens) and the student's own attempts. Nothing when the course has no pool. */
-function PracticeCard({ info, lessonOpen, ongoing, onStart }: { info?: AttestationPractice; lessonOpen: boolean; ongoing: Ongoing; onStart: () => void }) {
-  if (!info || (!info.available && info.needTopics == null && !info.history.length)) return null
-  const note = !info.available ? null : ongoing === 'practice' ? tr(currentLocale(), "Тренировка идёт — она во вкладке «Урок».", "L’entraînement est en cours dans l’onglet « Cours ».", "التدريب جاري في علامة «الدرس».") : ongoing === 'retake' ? tr(currentLocale(), "Начать можно, когда закончишь повторение темы.", "Tu pourras commencer après la révision de la notion.", "ممكن تبدأ بعد ما تخلص مراجعة الموضوع.") : !lessonOpen ? tr(currentLocale(), "Начни урок — тренировка проходит внутри урока.", "Commence un cours : l’entraînement se fait pendant le cours.", "ابدأ الدرس — التدريب بيكون داخل الدرس.") : null
+function PracticeCard({ info, dates, lessonOpen, ongoing, onStart }: { info?: AttestationPractice; dates: string[]; lessonOpen: boolean; ongoing: Ongoing; onStart: () => void }) {
+  if (!info || (!info.available && !dates.length && info.needTopics == null && !info.history.length)) return null
+  const note = !info.available && !dates.length ? null : ongoing === 'practice' ? tr(currentLocale(), "Тренировка идёт — она во вкладке «Урок».", "L’entraînement est en cours dans l’onglet « Cours ».", "التدريب جاري في علامة «الدرس».") : ongoing === 'retake' ? tr(currentLocale(), "Начать можно, когда закончишь повторение темы.", "Tu pourras commencer après la révision de la notion.", "ممكن تبدأ بعد ما تخلص مراجعة الموضوع.") : !lessonOpen ? tr(currentLocale(), "Начни урок — тренировка проходит внутри урока.", "Commence un cours : l’entraînement se fait pendant le cours.", "ابدأ الدرس — التدريب بيكون داخل الدرس.") : null
   return <section className="card practice-card" aria-label={uiText("Тренировочная аттестация")}>
     <div className="practice-card-head">
       <span className="chip-icon"><Icon name="award" size={16} /></span>
       <div>
         <h2 className="card-title">{uiText("Тренировочная аттестация")}</h2>
         <p className="muted small">{info.available ? tr(currentLocale(), `Одна задача как на аттестации: ${practiceTopics(info)} (до «${info.levelTitle}»), ${minutesText(info.minutes)}. Без оценки, на прогресс не влияет.`, `Un exercice comme à l’évaluation : ${practiceTopics(info)} (jusqu’à « ${info.levelTitle} »), ${minutesText(info.minutes)}. Sans note ni effet sur la progression.`, `تمرين زي الامتحان: ${practiceTopics(info)} (حتى «${info.levelTitle}»)، ${minutesText(info.minutes)}. بدون درجة وما بأثر على التقدم.`)
-          : info.needTopics ? tr(currentLocale(), `Откроется, когда пройдёшь ещё ${info.needTopics} ${plural(info.needTopics, 'тему', 'темы', 'тем')} по порядку.`, `Disponible après ${info.needTopics} notions supplémentaires suivies dans l’ordre.`, `بيفتح بعد ما تكمل ${info.needTopics} موضوع إضافي بالترتيب.`) : uiText("Пока недоступна.")}</p>
+          : dates.length ? tr(currentLocale(), "Выбери вариант на доступную дату. Без оценки, на прогресс не влияет.", "Choisis une version pour une date disponible. Sans note ni effet sur la progression.", "اختار نسخة لتاريخ متاح. بدون درجة وما بأثر على التقدم.") : info.needTopics ? tr(currentLocale(), `Откроется, когда пройдёшь ещё ${info.needTopics} ${plural(info.needTopics, 'тему', 'темы', 'тем')} по порядку.`, `Disponible après ${info.needTopics} notions supplémentaires suivies dans l’ordre.`, `بيفتح بعد ما تكمل ${info.needTopics} موضوع إضافي بالترتيب.`) : uiText("Пока недоступна.")}</p>
       </div>
-      {info.available && !ongoing && <button className="secondary" disabled={!lessonOpen} onClick={onStart}><Icon name="award" size={16} /> {uiText("Начать")}</button>}
+      {(info.available || dates.length > 0) && !ongoing && <button className="secondary" disabled={!lessonOpen} onClick={onStart}><Icon name="award" size={16} /> {uiText("Начать")}</button>}
     </div>
     {note && <p className="muted small practice-card-note">{note}</p>}
     {info.history.length > 0 && <PracticeAttempts items={info.history} />}

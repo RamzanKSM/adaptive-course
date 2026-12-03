@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -43,12 +44,14 @@ class AttestationPractice {
     private final JdbcTemplate db;
     private final Clock clock;
     private final TopicRetakes retakes;
+    private final ProgressAnalytics analytics;
     private final ContentTranslations translations;
 
-    AttestationPractice(JdbcTemplate db, Clock clock, TopicRetakes retakes, LlmTutor tutor) {
+    AttestationPractice(JdbcTemplate db, Clock clock, TopicRetakes retakes, LlmTutor tutor, ProgressAnalytics analytics) {
         this.db = db;
         this.clock = clock;
         this.retakes = retakes;
+        this.analytics = analytics;
         this.translations = new ContentTranslations(db, tutor);
     }
 
@@ -106,27 +109,47 @@ class AttestationPractice {
      * him before one he left unsolved, then the one solved longest ago; among equals an order of his own
      * (ApiController.variantOrder), so neighbours get different stories.
      */
-    Option choose(long user, long lessonId, Language lang) {
+    List<String> dates(Language lang) {
+        return db.queryForList("select external_key from tasks where language=? and active=1 and mode=?", String.class,
+                               lang.name(), AttestationBank.PRACTICE.mode()).stream()
+                .map(PracticeDates::dateOf).filter(Objects::nonNull).distinct().sorted().toList();
+    }
+
+    Option choose(long user, long lessonId, Language lang, String date) {
         var course = course(lang);
         int passed = prefix(user, lang, course);
         var levels = levels(lang, course);
         Integer level = levels.floor(passed);
-        if (level == null)
+        if (date != null && !dates(lang).contains(date))
+            throw new ApiError("INVALID_PRACTICE_DATE", "На эту дату нет тренировочных задач");
+        if (date == null && level == null)
             throw new ApiError("PRACTICE_NOT_AVAILABLE", levels.isEmpty() ? "Тренировочной аттестации в курсе " + lang.title + " пока нет"
                     : "Тренировочная аттестация откроется, когда пройдёшь ещё " + topics(levels.first() - passed) + " по порядку");
+        String group = db.queryForObject("select group_name from users where id=?", String.class, user);
+        var plan = date == null || group == null || group.isBlank() ? null : analytics.plan(group, lang);
         var position = positions(course);
+        var dateLevels = new TreeSet<Integer>();
+        if (plan != null) {
+            db.query("select t.external_key,ts.skill_code from tasks t join task_target_skills ts on ts.task_id=t.id where t.language=? and t.active=1 and t.mode=?",
+                     (RowCallbackHandler) rs -> {
+                         Integer at = position.get(rs.getString(2));
+                         if (at != null && date.equals(PracticeDates.dateOf(rs.getString(1)))) dateLevels.add(at);
+                     }, lang.name(), AttestationBank.PRACTICE.mode());
+        }
+        Integer fit = plan == null || dateLevels.isEmpty() ? null : dateLevels.floor(plan.topics(LocalDate.parse(date)));
+        Integer dateLevel = fit != null ? fit : dateLevels.isEmpty() ? null : dateLevels.first();
         long[] order = ApiController.variantOrder(user);
         record Candidate(Option option, boolean solved, boolean given, String lastSolved, long rank) {
         }
         var candidates = new ArrayList<Candidate>();
         db.query("select t.id,ts.skill_code,exists(select 1 from successful_task_credit c where c.user_id=? and c.task_id=t.id),"
                          + "exists(select 1 from lesson_tasks g join lessons l on l.id=g.lesson_id where l.user_id=? and g.task_id=t.id),"
-                         + "(select max(s.created_at) from submissions s join lessons l on l.id=s.lesson_id where l.user_id=? and s.task_id=t.id and s.passed=1) "
+                         + "(select max(s.created_at) from submissions s join lessons l on l.id=s.lesson_id where l.user_id=? and s.task_id=t.id and s.passed=1), t.external_key "
                          + "from tasks t join task_target_skills ts on ts.task_id=t.id where t.language=? and t.active=1 and t.mode=? and not exists(select 1 from lesson_tasks x where x.lesson_id=? and x.task_id=t.id)",
                  (RowCallbackHandler) rs -> {
                      Integer at = position.get(rs.getString(2));
                      long id = rs.getLong(1);
-                     if (at != null && at <= level)
+                     if (at != null && (date == null ? at <= level : date.equals(PracticeDates.dateOf(rs.getString(6))) && (dateLevel == null || at.equals(dateLevel))))
                          candidates.add(new Candidate(new Option(id, rs.getString(2), at), rs.getInt(3) == 1, rs.getInt(4) == 1, rs.getString(5),
                                                       (id % ApiController.VARIANT_PRIME * order[0] + order[1]) % ApiController.VARIANT_PRIME));
                  }, user, user, user, lang.name(), AttestationBank.PRACTICE.mode(), lessonId);

@@ -542,6 +542,12 @@ public class ApiController {
      * «Тренировочная аттестация» (AttestationPractice): one task of the attestation's size and kind with a 10-minute timer in
      * the open lesson; an open re-take ends first, the lesson's unsolved task waits. Starting while one runs returns it.
      */
+    @GetMapping("/attestation-practice/dates")
+    public Map<String, Object> practiceDates(@RequestParam(name = "language", required = false) String language, HttpServletRequest r) {
+        learner(r);
+        return obj("dates", practices.dates(Language.parse(language)));
+    }
+
     @PostMapping("/attestation-practice")
     public Map<String, Object> startPractice(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest r) {
         long u = learner(r);
@@ -555,7 +561,17 @@ public class ApiController {
             var open = practices.active(lessonId);
             if (open != null && open.get("result") == null)
                 return obj("practice", practices.view(((Number) open.get("id")).longValue()));
-            var task = practices.choose(u, lessonId, lang);
+            String date = null;
+            if (body != null && body.containsKey("date")) {
+                Object value = body.get("date");
+                try {
+                    if (!(value instanceof String text) || !LocalDate.parse(text).toString().equals(text)) throw new IllegalArgumentException();
+                    date = (String) value;
+                } catch (RuntimeException e) {
+                    throw bad("INVALID_PRACTICE_DATE", "Укажите дату в формате ГГГГ-ММ-ДД");
+                }
+            }
+            var task = practices.choose(u, lessonId, lang, date);
             if (open != null)
                 practices.finish(((Number) open.get("id")).longValue(), TopicRetakes.DONE); // solved, waiting for the next task: over now
             var retake = retakes.active(lessonId);

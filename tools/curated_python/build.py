@@ -202,9 +202,33 @@ CLASS_ATTRIBUTE_CHECK = '''    if not any(
     ):
         raise AssertionError({message!r})
 '''
+COLLECTION_CHECK = '''    if not _uses_collection(tree, {kind!r}, {given!r}):
+        raise AssertionError({message!r})
+'''
+
+COLLECTION_HELPER = '''
+def _uses_collection(tree, kind, given):
+    # Ignore the supplied starter assignments: they are inputs, not the student's choice.
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        value = node.value
+        names = []
+        for target in targets:
+            while isinstance(target, ast.Subscript):
+                target = target.value
+            if isinstance(target, ast.Name) and target.id not in given:
+                names.append(target.id)
+        literal = {"list": ast.List, "dict": ast.Dict, "set": ast.Set}[kind]
+        made = isinstance(value, literal) or (isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == kind)
+        if made and any(isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load) and item.id in names for item in ast.walk(tree)):
+            return True
+    return False
+'''
 
 
-def structure_checks(must_use: list[tuple[str, str]]) -> str:
+def structure_checks(must_use: list[tuple[str, str]], given: list[str] | None = None) -> str:
     checks = []
     for node, message in must_use:
         if node.startswith("re:"):
@@ -214,6 +238,11 @@ def structure_checks(must_use: list[tuple[str, str]]) -> str:
             if not class_name.isidentifier() or not attribute.isidentifier():
                 raise ValueError(f"Invalid class attribute check: {node}")
             checks.append(CLASS_ATTRIBUTE_CHECK.format(class_name=class_name, attribute=attribute, message=message))
+        elif node.startswith("collection:"):
+            kind = node.split(":", 1)[1]
+            if kind not in ("list", "dict", "set"):
+                raise ValueError(f"Invalid collection check: {node}")
+            checks.append(COLLECTION_CHECK.format(kind=kind, given=given or [], message=message))
         else:
             checks.append(STRUCTURE_CHECK.format(node=node, message=message))
     return "".join(checks)
@@ -256,8 +285,10 @@ def build_output(task: OutputTask) -> list[dict]:
         # legitimately give the same answer for several of them).
         assert any(other != expected for _, other in cases[1:]), f"{task.slug} #{number}: every hidden value set gives {expected!r} — a ready answer would pass"
         assert len(task.hidden) >= 3, f"{task.slug}: need at least 3 hidden value sets"
-        structure = structure_checks(task.must_use)
+        structure = structure_checks(task.must_use, task.given)
         checker = OUTPUT_CHECKER.format(given=task.given, cases=cases, structure=structure)
+        if any(node.startswith("collection:") for node, _ in task.must_use):
+            checker += COLLECTION_HELPER
         code_values = {name: values[name] for name in task.given}
         statement = render_output_statement(task, code_values, starter, expected)
         wrong = [{"description": d, "source": starter + body.rstrip() + "\n"} for d, body in task.wrong]

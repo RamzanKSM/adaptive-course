@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest
 @AutoConfigureMockMvc
 class IntegrativeAndPracticeIntegrationTest {
-  @Autowired MockMvc mvc; @Autowired JdbcTemplate db; @Autowired ObjectMapper json; @Autowired AttestationBank bank;
+  @Autowired MockMvc mvc; @Autowired JdbcTemplate db; @Autowired ObjectMapper json; @Autowired AttestationBank bank; @Autowired AttestationPractice practice;
   @MockBean PistonCodeRunner runner;
   @MockBean LlmTutor tutor;
   @MockBean LearningContentGenerator generator;
@@ -168,6 +168,50 @@ class IntegrativeAndPracticeIntegrationTest {
   }
 
   // ---------------------------------------------------------------- «Тренировочная аттестация»
+
+  @Test void datedPracticeListsOnlyActiveTasksOfTheCourseAndUsesTheSelectedVariant() throws Exception {
+    String token = student("pr-date");
+    String first = "practice:java-practice32-posters", second = "practice:java-practice40-garden";
+    db.update("update tasks set active=1 where external_key in (?,?)", first, second);
+    var dates = read(token, get("/api/attestation-practice/dates").param("language", "JAVA")).path("dates");
+    assertEquals(List.of("2026-12-01", "2026-12-14"), json.convertValue(dates, json.getTypeFactory().constructCollectionType(List.class, String.class)));
+    assertEquals(0, read(token, get("/api/attestation-practice/dates").param("language", "PYTHON")).path("dates").size());
+    db.update("update tasks set active=0 where external_key=?", second);
+    assertEquals(1, read(token, get("/api/attestation-practice/dates").param("language", "JAVA")).path("dates").size());
+    start(token);
+    expect(token, post("/api/attestation-practice").contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"JAVA\",\"date\":\"2026-12-14\"}"), 400, "INVALID_PRACTICE_DATE");
+    expect(token, post("/api/attestation-practice").contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"JAVA\",\"date\":\"bad\"}"), 400, "INVALID_PRACTICE_DATE");
+    read(token, post("/api/attestation-practice").contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"JAVA\",\"date\":\"2026-12-01\"}"));
+    long taskId = nextTaskId(token);
+    assertEquals(first, db.queryForObject("select external_key from tasks where id=?", String.class, taskId));
+  }
+
+  @Test void octoberPracticeUsesGroupPlanOnSelectedDateAndFallsBackWithoutPlan() throws Exception {
+    String token = student("pr-october"); long user = studentId("pr-october");
+    db.update("update users set group_name='practice-october' where id=?", user);
+    int number = start(token); long lesson = lessonId(user, number);
+    db.update("update lessons set started_at='2026-10-01T10:00:00Z' where id=?", lesson);
+    db.update("update tasks set active=1 where external_key in ('practice:java-prac9-plants','practice:java-prac14-walk')");
+    int total = course().size(); LocalDate start = LocalDate.parse("2026-10-01"), day = LocalDate.parse("2026-10-26");
+    LocalDate session = start.plusDays(26);
+    while (BoardTests.minimum(total, start, session, day) > 9) session = session.plusDays(1);
+    assertEquals(9, BoardTests.minimum(total, start, session, day));
+    db.update("insert into app_settings(key,value) values('session_date',?) on conflict(key) do update set value=excluded.value", session.toString());
+    assertTrue(practice.dates(Language.JAVA).contains("2026-10-26"));
+    assertEquals(9, practice.choose(user, lesson, Language.JAVA, "2026-10-26").level());
+    db.update("update lessons set started_at='2026-10-26T10:00:00Z' where id=?", lesson);
+    assertEquals(9, practice.choose(user, lesson, Language.JAVA, "2026-10-26").level(), "plan below the minimum uses the lowest level");
+    db.update("update tasks set active=1 where external_key='practice:java-practice32-posters'");
+    assertEquals(32, practice.choose(user, lesson, Language.JAVA, "2026-12-01").level(), "a single-level date remains available");
+    long low = db.queryForObject("select id from tasks where external_key='practice:java-prac9-plants'", Long.class);
+    db.update("insert into lesson_tasks(lesson_id,task_id) values(?,?)", lesson, low);
+    var exhausted = assertThrows(ApiError.class, () -> practice.choose(user, lesson, Language.JAVA, "2026-10-26"));
+    assertEquals("NO_PRACTICE_TASK", exhausted.code);
+    db.update("delete from app_settings where key='session_date'");
+    assertEquals(14, practice.choose(user, lesson, Language.JAVA, "2026-10-26").level());
+    db.update("update tasks set active=1 where external_key like 'practice:py-prac%'");
+    assertTrue(practice.dates(Language.PYTHON).contains("2026-10-26"));
+  }
 
   @Test void thePracticeOpensByThePassedPrefixAtTheHighestLevelOfThePool() throws Exception {
     var course = course();

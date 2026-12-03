@@ -1692,3 +1692,6 @@ html :is(code, pre, kbd, samp, .code-editor, .cm-editor, .console-out, .parsons-
 
 .accelerated-mode { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .accelerated-mode p { margin: 5px 0 0; }
+
+.practice-date { display: grid; gap: 7px; margin: 18px 0; text-align: left; font-weight: 650; }
+.practice-date select { width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; }
