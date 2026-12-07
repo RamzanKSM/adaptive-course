@@ -585,6 +585,20 @@ public class ApiController {
         }
     }
 
+    @PutMapping("/attestation-practice/{id}/draft")
+    public Map<String, Object> savePracticeDraft(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body, HttpServletRequest r) {
+        long user = learner(r);
+        if (body == null || !(body.get("code") instanceof String code) || code.length() > SOURCE_LIMIT)
+            throw bad("INVALID_SOURCE", "Код должен быть строкой не длиннее " + SOURCE_LIMIT + " символов");
+        return practices.saveDraft(id, user, code);
+    }
+
+    @GetMapping("/admin/students/{studentId}/attestation-practice/{practiceId}/draft")
+    public Map<String, Object> teacherPracticeDraft(@PathVariable long studentId, @PathVariable long practiceId, HttpServletRequest r) {
+        admin(r);
+        return practices.teacherDraft(studentId, practiceId);
+    }
+
     /**
      * «Завершить» a practice: NOT_SOLVED unless its task was solved; the waiting task comes back. Returns it, finished.
      */

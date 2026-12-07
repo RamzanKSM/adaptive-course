@@ -1,4 +1,5 @@
 import { uiText } from './uiText'
+import { PracticeDraftHistory } from './PracticeDraftHistory'
 import { checkCodeStyle, type StyleWarning } from './codeStyle'
 import { CodeStyleWarnings } from './CodeStyleWarnings'
 import { lessonEditActivity } from './lessonEditActivity'
@@ -702,6 +703,7 @@ function LessonSkeleton({ lesson, request, onFinished }: { lesson: Lesson | null
 
 function LessonView({ lesson, skillProgress, progress, request, refresh, onProgress, onRetake, practiceDates, onPractice }: { lesson: LearningNext | null; skillProgress?: SkillProgress; progress: Progress | null; request: Request; refresh: () => void; onProgress: (skills: SkillProgress[]) => void; onRetake: (skillCode: string) => void; practiceDates: string[]; onPractice: () => void }) {
   const [working, setWorking] = useState(false)
+  const flushPractice = useRef<(() => Promise<boolean>) | null>(null)
   const course = useCourse()
   const toast = useToast()
   // «Тренировочная аттестация»: the countdown starts from the server's secondsLeft; at 0 the hint and the assistant open, nothing closes.
@@ -718,13 +720,15 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
   }
   async function endPractice(open: Practice) {
     if (!window.confirm(tr(currentLocale(), "Завершить тренировочную аттестацию? Задача не решена — попытка запишется без решения, урок продолжится.", "Terminer l’évaluation blanche ? L’exercice n’est pas résolu : la tentative sera enregistrée sans solution et le cours continuera.", "تنهي الامتحان التدريبي؟ التمرين ما اتحل — المحاولة حتتسجل بدون حل والدرس حيواصل."))) return
-    setWorking(true); const ended = await request(() => post<{ practice: Practice }>(`/attestation-practice/${open.id}/finish`)); setWorking(false)
+    setWorking(true); if (flushPractice.current && !await flushPractice.current()) { setWorking(false); return }
+    const ended = await request(() => post<{ practice: Practice }>(`/attestation-practice/${open.id}/finish`)); setWorking(false)
     if (ended) { toast(practiceToast(ended.practice)); refresh() }
   }
   async function start() { setWorking(true); const started = await request(() => post<{ lesson: Lesson }>(withCourse('/lessons/start', course.id))); setWorking(false); if (started) refresh() }
   async function finish(current: Lesson, hasTask: boolean) {
     if (hasTask && !window.confirm(tr(currentLocale(), "Текущая задача ещё не решена. Завершить урок?", "L’exercice actuel n’est pas encore résolu. Terminer le cours ?", "التمرين الحالي لسه ما اتحل. تنهي الدرس؟"))) return
-    setWorking(true); const finished = await request(() => post(`/lessons/${current.id}/finish`)); setWorking(false); if (finished) refresh()
+    setWorking(true); if (practice && flushPractice.current && !await flushPractice.current()) { setWorking(false); return }
+    const finished = await request(() => post(`/lessons/${current.id}/finish`)); setWorking(false); if (finished) refresh()
   }
   if (!lesson) return <section className="empty-state start enter">
     <span className="empty-icon"><Icon name="play" size={28} /></span>
@@ -769,8 +773,8 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
       <Markdown>{lesson.explanation.content}</Markdown>
     </article>}
     {lesson.task
-      ? <TaskWorkspace key={`${lesson.task.id}-${!!progress?.acceleratedMode}`} accelerated={!!progress?.acceleratedMode} task={lesson.task} skillProgress={lesson.retake || practice ? undefined : skillProgress} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
-        practiceEnds={practiceRunning ? practiceEnds : null} onPassed={practice ? practicePassed : undefined} />
+      ? <TaskWorkspace key={`${lesson.task.id}-${practice?.id ?? "lesson"}-${!!progress?.acceleratedMode}`} accelerated={!!progress?.acceleratedMode} task={lesson.task} skillProgress={lesson.retake || practice ? undefined : skillProgress} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
+        practiceEnds={practiceRunning ? practiceEnds : null} practice={practice} flushPractice={flushPractice} onPassed={practice ? practicePassed : undefined} />
       : <div className="lesson-grid enter">
         <article className={`card task empty-task ${finished ? 'done' : ''}`}>
           {finished && <span className="empty-icon success"><Icon name={lesson.reason === 'COURSE_COMPLETE' ? 'award' : 'check'} size={28} /></span>}
@@ -788,29 +792,71 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
 type ConsoleState = { run: ConsoleRun; origin: ConsoleOrigin }
 
 /** practiceEnds — while a practice's timer runs (client clock): the hint is hidden and the assistant closed; onPassed — the task was accepted. */
-function TaskWorkspace({ task, accelerated, skillProgress, llm, request, onNext, onProgress, practiceEnds, onPassed }: { task: Task; accelerated: boolean; skillProgress?: SkillProgress; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; onPassed?: () => void }) {
+function TaskWorkspace({ task, accelerated, skillProgress, llm, request, onNext, onProgress, practiceEnds, practice, flushPractice, onPassed }: { task: Task; accelerated: boolean; skillProgress?: SkillProgress; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; practice?: Practice; flushPractice: React.MutableRefObject<(() => Promise<boolean>) | null>; onPassed?: () => void }) {
   const course = useCourse()
   const starter = task.starterCode || course.fallback
   // The code survives a reload or a re-login: a draft in this browser, per user and task, until the task is accepted.
   const userId = useContext(UserContext)
-  const key = userId !== null ? draftKey(userId, task.id) : null
-  const [draft] = useState(() => key ? readDraft(key) : null)
+  const key = userId !== null ? (practice ? `${DRAFT_PREFIX}practice:${userId}:${practice.id}` : draftKey(userId, task.id)) : null
+  const [draft] = useState(() => {
+    const local = key ? readDraft(key) : null
+    const server = practice?.draft ? { code: practice.draft.code, savedAt: practice.draft.updatedAt } : null
+    const legacy = practice && !local && !server && userId !== null ? readDraft(draftKey(userId, task.id)) : null
+    if (legacy && Date.parse(legacy.savedAt) >= Date.parse(practice!.startedAt)) return legacy
+    return local && (!server || Date.parse(local.savedAt) > Date.parse(server.savedAt)) ? local : server
+  })
   const [restored, setRestored] = useState(!!draft && draft.code !== starter)
   const [code, setCode] = useState(restored && draft ? draft.code : starter)
   const accepted = useRef(false)
   const latestCode = useRef(code)
-  const updateCode = (value: string) => { latestCode.current = value; setCode(value) }
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saved' | 'saving' | 'error'>(draft && practice?.draft?.code !== draft.code ? 'saving' : practice?.draft ? 'saved' : 'idle')
+  const savedCode = useRef(practice?.draft?.code ?? starter)
+  const hasServerDraft = useRef(!!practice?.draft)
+  const inFlight = useRef<Promise<boolean> | null>(null)
+  const mounted = useRef(true)
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (!practice || accepted.current) return true
+    if (inFlight.current) { if (!await inFlight.current) return false; return latestCode.current === savedCode.current || flush() }
+    if (latestCode.current === savedCode.current) { if (mounted.current) setSaveStatus(hasServerDraft.current ? 'saved' : 'idle'); return true }
+    const value = latestCode.current
+    if (mounted.current) setSaveStatus('saving')
+    const pending = api<{ code: string; updatedAt: string }>(`/attestation-practice/${practice.id}/draft`, { method: 'PUT', body: JSON.stringify({ code: value }), keepalive: new Blob([JSON.stringify({ code: value })]).size < 60000 })
+      .then(() => { savedCode.current = value; hasServerDraft.current = true; if (mounted.current) setSaveStatus('saved'); return true })
+      .catch(() => { if (mounted.current) setSaveStatus('error'); return false })
+    inFlight.current = pending
+    const ok = await pending
+    inFlight.current = null
+    if (ok && latestCode.current !== savedCode.current) return flush()
+    return ok
+  }, [practice?.id])
+  useEffect(() => {
+    mounted.current = true
+    if (practice) { flushPractice.current = flush; if (key && draft && !readDraft(key)) writeDraft(key, draft.code) }
+    return () => { mounted.current = false; if (flushPractice.current === flush) flushPractice.current = null; void flush() }
+  }, [practice?.id, flush, flushPractice])
+  const updateCode = (value: string) => { latestCode.current = value; if (practice && key) writeDraft(key, value); if (practice) setSaveStatus('saving'); setCode(value) }
+  useEffect(() => {
+    if (!practice || accepted.current) return
+    const timer = setTimeout(() => { void flush() }, 700)
+    return () => clearTimeout(timer)
+  }, [practice?.id, code, flush])
+  useEffect(() => {
+    if (!practice) return
+    const save = () => { if (document.visibilityState === 'hidden') void flush() }
+    document.addEventListener('visibilitychange', save)
+    return () => document.removeEventListener('visibilitychange', save)
+  }, [practice?.id, flush])
   useEffect(() => () => {
-    if (!key || accepted.current) return
+    if (!key || accepted.current || practice) return
     if (latestCode.current === starter) dropDraft(key); else writeDraft(key, latestCode.current)
   }, [key, starter])
   useEffect(() => {
-    if (!key || accepted.current) return
+    if (!key || accepted.current || practice) return
     const timer = setTimeout(() => { if (code === starter) dropDraft(key); else writeDraft(key, code) }, 500)
     return () => clearTimeout(timer)
   }, [key, code, starter])
   const onAccepted = useCallback(() => { accepted.current = true; if (key) dropDraft(key); onPassed?.() }, [key, onPassed])
-  const startOver = useCallback(() => { if (key) dropDraft(key); latestCode.current = starter; setCode(starter); setRestored(false) }, [key, starter])
+  const startOver = useCallback(() => { if (key && !practice) dropDraft(key); updateCode(starter); setRestored(false) }, [key, starter, practice])
   // The console on screen; the assistant sees the same text when the student asks about it.
   const [screen, setScreen] = useState<ConsoleState | null>(null)
   // «Разобрать с помощником»: the check says why a solution was rejected, the assistant helps to understand it.
@@ -819,7 +865,7 @@ function TaskWorkspace({ task, accelerated, skillProgress, llm, request, onNext,
   const practiceRunning = practiceEnds != null
   return <div className="lesson-grid enter">
     <TaskEditor task={task} accelerated={accelerated} skillProgress={skillProgress} code={code} onCodeChange={updateCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
-      restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} />
+      restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} practiceSave={practice ? { status: saveStatus, retry: () => void flush(), flush } : undefined} />
     <Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} />
   </div>
 }
@@ -833,13 +879,14 @@ function IterationSteps({ done, iteration, pulse, accelerated }: { done: number;
   </div>
 }
 
-function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, request, onNext, onProgress, console: screen, onConsole, onAskAssistant, restored, onStartOver, onAccepted, hideHint }: {
+function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, request, onNext, onProgress, console: screen, onConsole, onAskAssistant, restored, onStartOver, onAccepted, hideHint, practiceSave }: {
   task: Task; accelerated: boolean; skillProgress?: SkillProgress; code: string; onCodeChange: (code: string) => void; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void
   console: ConsoleState | null; onConsole: (console: ConsoleState) => void; onAskAssistant?: (text: string) => void
   /** The code came from this browser's draft; «Начать заново» goes back to the starter. onAccepted — the draft is no longer needed. */
   restored: boolean; onStartOver: () => void; onAccepted: () => void
   /** A practice's timer runs: the statement's «Подсказка» section is not shown. */
   hideHint?: boolean
+  practiceSave?: { status: 'idle' | 'saved' | 'saving' | 'error'; retry: () => void; flush: () => Promise<boolean> }
 }) {
   // Hard tasks read their input: the student types it here to try the program with «Запустить».
   const [stdin, setStdin] = useState('')
@@ -854,8 +901,9 @@ function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, requ
   // Snapshot the step on mount: after the iteration closes the server resets successes to 0, but this task still was step 3 of 3.
   const [step] = useState(() => { const completed = skillProgress?.completedIterations ?? 0; return { done: Math.min(skillProgress?.iterationSuccesses ?? 0, iterationTasks(completed, accelerated) - 1), iteration: Math.min(completed + 1, accelerated ? 2 : ITERATIONS) } })
   async function submit() {
-    setStyleCheck({ code, warnings: checkCodeStyle(course.id, code) })
     setSending(true)
+    if (practiceSave && !await practiceSave.flush()) { setSending(false); return }
+    setStyleCheck({ code, warnings: checkCodeStyle(course.id, code) })
     const result = await request(() => post<Attempt & { progress?: SkillProgress[] }>('/attempts', { taskId: task.id, sourceCode: code }))
     setSending(false); activity(!!result)
     if (!result) return
@@ -896,9 +944,10 @@ function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, requ
     {task.integrative && <p className="integ-note">{uiText("Тема урока вместе с тем, что ты уже прошёл, — как на аттестации")}</p>}
     <Markdown>{statement}</Markdown>
     {hintHidden && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
-    {restored && !passed && <p className="draft-note" role="status"><Icon name="refresh" size={15} /><span>{uiText("Восстановлен твой код — он сохранился в этом браузере.")}</span>
+    {restored && !passed && <p className="draft-note" role="status"><Icon name="refresh" size={15} /><span>{practiceSave ? tr(currentLocale(), "Восстановлен твой код.", "Ton code a été restauré.", "تم استرجاع كودك.") : uiText("Восстановлен твой код — он сохранился в этом браузере.")}</span>
       <button type="button" className="ghost small-button" onClick={() => { if (window.confirm(tr(currentLocale(), "Вернуть начальный код задачи? Твой код будет удалён.", "Restaurer le code initial ? Ton code sera supprimé.", "ترجع الكود المبدئي؟ الكود الحالي حيتحذف."))) onStartOver() }}>{uiText("Начать заново")}</button></p>}
-    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { setStyleCheck(null); onCodeChange(value); editActivity() }} editable={!passed} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
+    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { setStyleCheck(null); onCodeChange(value); editActivity() }} editable={!passed && !sending} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
+    {practiceSave && practiceSave.status !== 'idle' && !passed && <p className="practice-save-status muted small" role="status">{practiceSave.status === 'saving' ? tr(currentLocale(), 'Сохраняем код…', 'Enregistrement du code…', 'جاري حفظ الكود…') : practiceSave.status === 'error' ? <>{tr(currentLocale(), 'Не удалось сохранить на сервере. Проверь соединение и повтори.', 'Échec de l’enregistrement sur le serveur. Vérifie la connexion et réessaie.', 'تعذر الحفظ في الخادم. تأكد من الاتصال وحاول تاني.')} <button type="button" className="ghost small-button" onClick={practiceSave.retry}>{tr(currentLocale(), 'Повторить', 'Réessayer', 'حاول تاني')}</button></> : tr(currentLocale(), 'Код сохранён', 'Code enregistré', 'تم حفظ الكود')}</p>}
     {task.hard && !passed && <label className="stdin-field">
       <span>{uiText("Входные данные для «Запустить»")}</span>
       <textarea value={stdin} onChange={e => setStdin(e.target.value)} rows={3} spellCheck={false} placeholder="Например, ввод из примера в условии" />
@@ -1523,11 +1572,11 @@ function ClosedTopics({ skills, onReopen }: { skills: SkillProgress[]; onReopen:
 }
 
 /** The teacher's view of a course's «Тренировочная аттестация»: how many attempts, how many in time, then the list. */
-function PracticeSummary({ attempts }: { attempts: PracticeAttempt[] }) {
+function PracticeSummary({ attempts, student }: { attempts: PracticeAttempt[]; student: Student }) {
   const inTime = attempts.filter(a => a.result === 'IN_TIME').length
   return <div className="practice-summary">
     <span className="small"><b>{uiText("Тренировочная аттестация:")}</b> {uiText("попыток")} {attempts.length}{uiText(", в срок")} {inTime}</span>
-    <PracticeAttempts items={attempts} />
+    <PracticeDraftHistory attempts={attempts} studentId={student.id} studentName={student.displayName} />
   </div>
 }
 
@@ -1694,7 +1743,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
         {!!retakes[language] && <span className="mini-stats-cell" title={uiText("Повторений пройденных тем с хотя бы одной решённой задачей")}><b>{retakes[language]}</b><small>{uiText("повторений тем")}</small></span>}
         <DiagnosticSummary skills={progress[language]!} />
         <ClosedTopics skills={progress[language]!} onReopen={reopen} />
-        {!!practice[language]?.length && <PracticeSummary attempts={practice[language]!} />}
+        {!!practice[language]?.length && <PracticeSummary attempts={practice[language]!} student={student} />}
       </div>
     })}</div>}
     {!lessons ? <p className="muted">{uiText("Загружаем данные…")}</p> : <>

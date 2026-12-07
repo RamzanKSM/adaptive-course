@@ -1,0 +1,20 @@
+.practice-draft-button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.practice-draft-dialog { width: min(880px, calc(100vw - 32px)); max-width: none; max-height: min(85vh, 900px); padding: 24px; border: 1px solid var(--line); border-radius: 20px; color: var(--ink); background: var(--surface); box-shadow: 0 24px 80px rgb(20 15 50 / .3); overflow: auto; }
+.practice-draft-dialog::backdrop { background: rgb(20 15 40 / .6); backdrop-filter: blur(4px); }
+.practice-draft-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.practice-draft-head h2 { margin: 4px 0 0; font-size: clamp(18px, 3vw, 23px); overflow-wrap: anywhere; }
+.practice-draft-eyebrow { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; }
+.practice-draft-close { flex: none; padding: 6px; }
+.practice-draft-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 12px 0 18px; color: var(--muted); font-size: 13px; }
+.practice-draft-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 700; }
+.practice-draft-code { border: 1px solid var(--line); border-radius: 0 0 12px 12px; overflow: hidden; }
+.practice-draft-code .cm-editor { max-height: 55vh; font: 13px/1.6 var(--font-mono); }
+.practice-draft-code .cm-scroller { overflow: auto; }
+.practice-draft-message { padding: 20px; border-radius: 12px; background: var(--surface-2); color: var(--muted); line-height: 1.5; }
+@media (max-width: 600px) { .practice-draft-dialog { width: calc(100vw - 20px); max-height: 90vh; padding: 16px; border-radius: 16px; } .practice-draft-code .cm-editor { max-height: 55vh; font-size: 12px; } }
+
+.practice-draft-toolbar button.secondary { margin: 0; margin-inline-start: auto; }
+.practice-draft-toolbar [role=status]:empty { display: none; }
+.practice-draft-toolbar { flex-wrap: wrap; }
+.practice-draft-code { direction: ltr; text-align: left; }
+.practice-save-status { min-height: 20px; margin: 4px 0; text-align: end; }

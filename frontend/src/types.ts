@@ -48,9 +48,10 @@ export type PracticeResult = 'IN_TIME' | 'LATE' | 'NOT_SOLVED'
 export interface Practice {
   id: Id; levelTopics: number; levelTitle: string; minutes: number; startedAt: string; deadlineAt: string; secondsLeft: number
   finished: boolean; passed: boolean; result: PracticeResult | null; seconds: number | null
+  draft?: { code: string; updatedAt: string } | null
 }
 /** One attempt of the history (newest first): the student's own in GET /progress, the teacher's per course in the student card. */
-export interface PracticeAttempt { id: Id; startedAt: string; levelTopics: number; levelTitle: string; taskTitle: string; result: PracticeResult | null; seconds: number | null }
+export interface PracticeAttempt { id: Id; startedAt: string; levelTopics: number; levelTitle: string; taskTitle: string; result: PracticeResult | null; seconds: number | null; draftUpdatedAt?: string | null }
 export type PracticeByLanguage = Partial<Record<CourseLanguage, PracticeAttempt[]>>
 /** GET /progress → attestationPractice. available — the pool has a task within the passed prefix of topics; levelTopics/levelTitle —
  *  the level (topics 1…levelTopics, the title of that topic); needTopics — while not available, how many more topics in order to

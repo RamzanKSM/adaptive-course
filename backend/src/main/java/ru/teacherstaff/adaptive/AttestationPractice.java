@@ -246,7 +246,31 @@ class AttestationPractice {
         long left = finished || passed ? 0 : Math.max(0, Duration.between(clock.instant(), deadline).getSeconds());
         return obj("id", r.get("id"), "levelTopics", positions(course(Language.of(r.get("language")))).get(r.get("skill_code")), "levelTitle", translations.text((String) r.get("title"), "skill-title", List.of()),
                    "minutes", Duration.between(started, deadline).toMinutes(), "startedAt", r.get("started_at"), "deadlineAt", r.get("deadline_at"), "secondsLeft", left,
-                   "finished", finished, "passed", passed, "result", r.get("result"), "seconds", seconds(r));
+                   "finished", finished, "passed", passed, "result", r.get("result"), "seconds", seconds(r), "draft", draft(id));
+    }
+
+    Map<String, Object> draft(long id) {
+        var rows = db.queryForList("select code,updated_at as updatedAt from practice_drafts where practice_id=?", id);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    Map<String, Object> saveDraft(long id, long user, String code) {
+        String now = clock.instant().toString();
+        int changed = db.update("insert into practice_drafts(practice_id,code,updated_at) "
+                + "select id,?,? from topic_retakes where id=? and user_id=? and kind=? and finished_at is null and result is null "
+                + "on conflict(practice_id) do update set code=excluded.code,updated_at=excluded.updated_at", code, now, id, user, KIND);
+        if (changed == 0) throw new ApiError("PRACTICE_NOT_FOUND", "Открытая тренировочная аттестация не найдена");
+        return draft(id);
+    }
+
+    Map<String, Object> teacherDraft(long user, long id) {
+        var rows = db.queryForList("select r.id as practiceId,r.user_id as studentId,t.id as taskId,t.title as taskTitle,"
+                + "l.language as language,r.started_at as startedAt,r.finished_at as finishedAt,r.result as result,"
+                + "d.code as code,d.updated_at as updatedAt from topic_retakes r join lessons l on l.id=r.lesson_id "
+                + "left join lesson_tasks lt on lt.retake_id=r.id left join tasks t on t.id=lt.task_id "
+                + "left join practice_drafts d on d.practice_id=r.id where r.id=? and r.user_id=? and r.kind=?", id, user, KIND);
+        if (rows.isEmpty()) throw new ApiError("PRACTICE_NOT_FOUND", "Тренировочная аттестация не найдена");
+        return rows.getFirst();
     }
 
     /**
@@ -254,10 +278,10 @@ class AttestationPractice {
      */
     List<Map<String, Object>> history(long user, Language lang) {
         var position = positions(course(lang));
-        return db.queryForList("select r.id,r.skill_code,k.title,r.started_at,r.result,r.solved_at,(select t.title from lesson_tasks lt join tasks t on t.id=lt.task_id where lt.retake_id=r.id limit 1) as task_title "
+        return db.queryForList("select r.id,r.skill_code,k.title,r.started_at,r.result,r.solved_at,(select updated_at from practice_drafts d where d.practice_id=r.id) as draft_updated_at,(select t.title from lesson_tasks lt join tasks t on t.id=lt.task_id where lt.retake_id=r.id limit 1) as task_title "
                                        + "from topic_retakes r join skills k on k.code=r.skill_code where r.user_id=? and r.kind=? and k.language=? order by r.id desc", user, KIND, lang.name())
                 .stream().map(r -> obj("id", r.get("id"), "startedAt", r.get("started_at"), "levelTopics", position.get(r.get("skill_code")), "levelTitle", translations.text((String) r.get("title"), "skill-title", List.of()),
-                                       "taskTitle", translations.text((String) r.get("task_title"), "task-title", List.of()), "result", r.get("result"), "seconds", seconds(r))).toList();
+                                       "taskTitle", translations.text((String) r.get("task_title"), "task-title", List.of()), "draftUpdatedAt", r.get("draft_updated_at"), "result", r.get("result"), "seconds", seconds(r))).toList();
     }
 
     /**

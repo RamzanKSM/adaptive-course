@@ -239,6 +239,38 @@ class IntegrativeAndPracticeIntegrationTest {
     assertEquals(0, offer(token).path("history").size());
   }
 
+  @Test void practiceDraftsArePrivateIndependentAndRemainAfterFinishing() throws Exception {
+    String admin = login("admin", "admin-pass"), token = student("draft-owner"), other = student("draft-other");
+    long user = studentId("draft-owner"), otherId = studentId("draft-other");
+    var course = course(); masteredExcept(user, course.get(9));
+    poolTask(AttestationBank.PRACTICE, course.get(8), "draft-first");
+    poolTask(AttestationBank.PRACTICE, course.get(8), "draft-second");
+    start(token);
+    long first = read(token, startPractice()).path("practice").path("id").asLong();
+    assertTrue(read(token, get("/api/learning/next")).path("practice").path("draft").isNull());
+    assertEquals("first code", read(token, put("/api/attestation-practice/{id}/draft", first).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"first code\"}")).path("code").asText());
+    assertEquals("first code", read(token, get("/api/learning/next")).path("practice").path("draft").path("code").asText());
+    expect(other, put("/api/attestation-practice/{id}/draft", first).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"stolen\"}"), 400, "PRACTICE_NOT_FOUND");
+    var forbidden = mvc.perform(get("/api/admin/students/{user}/attestation-practice/{id}/draft", user, first).cookie(new jakarta.servlet.http.Cookie("adaptive_session", other))).andReturn().getResponse();
+    assertEquals(400, forbidden.getStatus());
+    expect(admin, get("/api/admin/students/{user}/attestation-practice/{id}/draft", otherId, first), 400, "PRACTICE_NOT_FOUND");
+    read(token, post("/api/attestation-practice/{id}/finish", first));
+    expect(token, put("/api/attestation-practice/{id}/draft", first).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"changed\"}"), 400, "PRACTICE_NOT_FOUND");
+    long second = read(token, startPractice()).path("practice").path("id").asLong();
+    assertNotEquals(first, second);
+    assertTrue(read(token, get("/api/learning/next")).path("practice").path("draft").isNull());
+    read(token, put("/api/attestation-practice/{id}/draft", second).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"second code\"}"));
+    var saved = read(admin, get("/api/admin/students/{user}/attestation-practice/{id}/draft", user, first));
+    assertEquals("first code", saved.path("code").asText());
+    assertEquals(first, saved.path("practiceId").asLong());
+    assertTrue(saved.path("taskId").asLong() > 0);
+    assertFalse(saved.path("finishedAt").isNull());
+    assertEquals("second code", read(admin, get("/api/admin/students/{user}/attestation-practice/{id}/draft", user, second)).path("code").asText());
+    long taskId = nextTaskId(token);
+    assertTrue(attempt(token, taskId, "public class Solution {}").path("passed").asBoolean());
+    expect(token, put("/api/attestation-practice/{id}/draft", second).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"too late\"}"), 400, "PRACTICE_NOT_FOUND");
+  }
+
   @Test void configurablePracticeMinutesApplyOnlyToNewAttempts() throws Exception {
     String admin = login("admin", "admin-pass");
     String token = student("practice-minutes"); long user = studentId("practice-minutes");
