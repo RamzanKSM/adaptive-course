@@ -16,7 +16,7 @@ import { AttestationDone, BoardAdmin, BoardCallDialog, BoardDone, BoardElsewhere
 import { StudentSessionCard } from './session'
 import { RelayLayer } from './relay'
 import { StationScreen } from './station'
-import { LlmSettingsView } from './settings'
+import { LlmSettingsView, PracticeSettingsView } from './settings'
 import { DrawSettingsView } from './wheel'
 import { ConsolePanel, consoleText, type ConsoleOrigin } from './console'
 import { DangerFrame, HardModeDialog, HardModeSwitch, HeaderTapes } from './hardmode'
@@ -449,7 +449,10 @@ function StudentPage({ request }: { request: Request }) {
     api<{ dates: string[] }>(withCourse('/attestation-practice/dates', course.id)).then(result => { if (active) setPracticeDates(result.dates) }).catch(() => { if (active) setPracticeDates([]) })
     return () => { active = false }
   }, [course.id])
-  const askPractice = useCallback(() => setPracticeAsk(true), [])
+  const askPractice = useCallback(async () => {
+    const value = await request(() => api<Progress>(withCourse('/progress', course.id)))
+    if (value) { setProgress(value); setPracticeAsk(true) }
+  }, [request, course.id])
   const cancelPractice = useCallback(() => setPracticeAsk(false), [])
   const startPractice = useCallback(async (date: string) => {
     setPracticeBusy(true)
@@ -1185,7 +1188,7 @@ function RetakeChoices({ progress, onRetake }: { progress: Progress; onRetake: (
   </div>
 }
 
-// ───────── «Тренировочная аттестация»: one attestation-sized task, a 10-minute timer, no grade, no effect on progress ─────────
+// ───────── «Тренировочная аттестация»: one attestation-sized task, a timer, no grade, no effect on progress ─────────
 
 /** True once the moment `at` (client clock) has passed; re-renders once, at that moment. null — no moment. */
 function usePassed(at: number | null) {
@@ -1241,7 +1244,7 @@ function PracticePlate({ practice, endsAt, timeUp, solvedAt, busy, onFinish }: {
   const elapsed = solvedAt === null ? 0 : practice.minutes * 60_000 - (endsAt - solvedAt)
   return <div className={`retake-plate practice-plate enter ${solvedAt !== null ? 'solved' : timeUp ? 'over' : ''}`}>
     <Icon name={solvedAt !== null ? 'check' : 'clock'} size={18} />
-    <span><b>{uiText("Тренировочная аттестация")}</b> · {practiceTopics(practice)} · {solvedAt !== null ? <>{uiText("решено за")} <b className="tabular">{clock(elapsed)}</b></>
+    <span><b>{uiText("Тренировочная аттестация")}</b> · {practiceTopics(practice)} · {minutesText(practice.minutes)} · {solvedAt !== null ? <>{uiText("решено за")} <b className="tabular">{clock(elapsed)}</b></>
       : timeUp ? <span role="status"><b>{uiText("Время вышло")}</b> {uiText("— можно дорешать, помощник открыт")}</span>
         : <>{uiText("осталось")} <PracticeClock endsAt={endsAt} /></>}</span>
     {solvedAt === null && <button className="ghost small-button" disabled={busy} onClick={onFinish}>{uiText("Завершить")}</button>}
@@ -1401,14 +1404,14 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
     {tab('pairs', 'chart', 'Работа на паре', 'На паре')}
     {tab('board', 'flag', 'К доске', 'К доске')}
     {tab('llm', 'chart', 'Аналитика LLM', 'LLM')}
-    {tab('settings', 'sparkle', 'Настройки LLM и жребия', 'Настройки')}
+    {tab('settings', 'sparkle', 'Настройки', 'Настройки')}
   </nav>
   const groupList = students ? groupCounts(students, s => s.group).groups.map(g => g.name) : null
   if (view === 'progress') return <>{tabs}<ProgressAnalytics request={request} onOpenStudent={openStudent} focus={progressFocus} /></>
   if (view === 'pairs') return <>{tabs}<PairWork request={request} groups={groupList} /></>
   if (view === 'board') return <>{tabs}<BoardAdmin request={request} groups={groupList} onBecomeStation={onBecomeStation} /></>
   if (view === 'llm') return <>{tabs}<LlmAnalytics request={request} /></>
-  if (view === 'settings') return <>{tabs}<LlmSettingsView request={request} /><DrawSettingsView request={request} /></>
+  if (view === 'settings') return <>{tabs}<PracticeSettingsView request={request} /><LlmSettingsView request={request} /><DrawSettingsView request={request} /></>
   const counts = groupCounts(students ?? [], s => s.group)
   const groupNames = counts.groups.map(g => g.name)
   const visible = students?.filter(s => inGroup(groupFilter, s.group)) ?? null

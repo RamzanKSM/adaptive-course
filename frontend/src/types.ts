@@ -221,7 +221,7 @@ export interface RelayView {
 /** A board station (a tab of the classroom PC that shows only the calls and the tests while it is open). token — only in the answer to its creation. */
 export interface BoardStation { id: Id; name: string; createdAt: string; lastSeenAt: string | null; token?: string }
 /** attestationPlanDate — the day whose plan line attestations cover (null: the day of each attestation). */
-export interface BoardSettings { studentStart: boolean; attestationPlanDate?: string | null }
+export interface BoardSettings { studentStart: boolean; attestationPlanDate?: string | null; practiceAttestationDurationMinutes: number }
 /** The student's own board grades in «Оценки и план»: Moscow date, the teacher's final grade and comment. */
 /** One item of the report a student sees for a graded test (when the teacher shows it): never the reference or the scores. */
 export interface BoardReportItem {

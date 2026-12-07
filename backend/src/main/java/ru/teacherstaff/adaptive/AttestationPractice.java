@@ -35,6 +35,7 @@ class AttestationPractice {
      * The timer: minutes from the start.
      */
     static final int MINUTES = 10;
+    static final String MINUTES_KEY = "practice_attestation_duration_minutes";
     /**
      * topic_retakes.kind of a practice.
      */
@@ -53,6 +54,11 @@ class AttestationPractice {
         this.retakes = retakes;
         this.analytics = analytics;
         this.translations = new ContentTranslations(db, tutor);
+    }
+
+    static int minutes(JdbcTemplate db) {
+        return db.queryForList("select value from app_settings where key=?", String.class, MINUTES_KEY).stream()
+                .findFirst().map(Integer::parseInt).orElse(MINUTES);
     }
 
     private static Long seconds(Map<String, Object> r) {
@@ -91,7 +97,7 @@ class AttestationPractice {
         int passed = prefix(user, lang, course);
         var levels = levels(lang, course);
         Integer level = levels.floor(passed);
-        return obj("available", level != null, "levelTopics", level, "levelTitle", level == null ? null : translations.text(course.get(level - 1)[1], "skill-title", List.of()), "minutes", MINUTES,
+        return obj("available", level != null, "levelTopics", level, "levelTitle", level == null ? null : translations.text(course.get(level - 1)[1], "skill-title", List.of()), "minutes", minutes(db),
                    "needTopics", level != null || levels.isEmpty() ? null : levels.first() - passed, "history", history(user, lang));
     }
 
@@ -167,7 +173,7 @@ class AttestationPractice {
     long start(long user, long lessonId, Option task, Long pausedTaskId) {
         Instant now = clock.instant();
         long id = db.queryForObject("insert into topic_retakes(user_id,skill_code,lesson_id,started_at,paused_task_id,kind,deadline_at) values(?,?,?,?,?,?,?) returning id", Long.class,
-                                    user, task.skill(), lessonId, now.toString(), pausedTaskId, KIND, now.plus(Duration.ofMinutes(MINUTES)).toString());
+                                    user, task.skill(), lessonId, now.toString(), pausedTaskId, KIND, now.plus(Duration.ofMinutes(minutes(db))).toString());
         if (pausedTaskId != null)
             db.update("update lesson_tasks set replaced_at=? where lesson_id=? and task_id=? and replaced_at is null", now.toString(), lessonId, pausedTaskId);
         if (db.update("insert into lesson_tasks(lesson_id,task_id,retake_id) select ?,?,? where exists(select 1 from lessons where id=? and finished_at is null) "

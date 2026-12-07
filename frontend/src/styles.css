@@ -700,6 +700,8 @@ summary.revoked { color: #a1440f; }
 .active-lesson { display: inline-flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; font-weight: 700; color: var(--success); }
 .active-lesson .live-dot { width: 7px; height: 7px; }
 .settings-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.practice-time-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.practice-time-controls input { width: 155px; }
 .settings-page { display: grid; gap: 16px; }
 .settings-page .card > .muted { margin: 4px 0 12px; }
 .setting-rows { display: grid; gap: 4px; }

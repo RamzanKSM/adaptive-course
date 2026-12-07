@@ -3,7 +3,7 @@ import { uiText } from './uiText'
 import { FormEvent, useEffect, useState } from 'react'
 import { api } from './api'
 import { Icon, useToast } from './fx'
-import type { LlmLimits, LlmLogging, LlmModel, LlmSettings, LlmPurposeKey } from './types'
+import type { BoardSettings, LlmLimits, LlmLogging, LlmModel, LlmSettings, LlmPurposeKey } from './types'
 
 const SETTINGS_TEXT: Record<string, [string, string]> = {
   "Ответы помощника в чате": ["Réponses de l’assistant", "ردود المساعد في المحادثة"],
@@ -191,6 +191,39 @@ export function LlmSettingsView({ request }: { request: Request }) {
         {logSwitch('generation', 'Генерация задач и объяснений', 'Что сгенерировала модель и как рассуждала: условия, проверки, эталонные и неверные решения, объяснения.')}
         {logSwitch('chat', 'Ответы помощника в чате', 'Вместе с ответами в лог попадут вопросы и код студентов — включайте на время разбора проблемы.')}
         {logSwitch('review', 'Проверка подхода', 'Вердикты и рассуждения проверяющего вместе с кодом студентов.')}
+      </div>
+    </div>
+  </form>
+}
+
+export function PracticeSettingsView({ request }: { request: Request }) {
+  const [saved, setSaved] = useState<number | null>(null)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const toast = useToast()
+  useEffect(() => { request(() => api<BoardSettings>('/admin/board/settings')).then(value => {
+    if (value) { setSaved(value.practiceAttestationDurationMinutes); setDraft(String(value.practiceAttestationDurationMinutes)) }
+  }) }, [request])
+  const minutes = Number(draft)
+  const valid = /^\d+$/.test(draft) && Number.isInteger(minutes) && minutes >= 1 && minutes <= 2147483647
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!valid) return
+    setSaving(true)
+    const value = await request(() => api<BoardSettings>('/admin/board/settings', { method: 'PUT', body: JSON.stringify({ practiceAttestationDurationMinutes: minutes }) }))
+    setSaving(false)
+    if (value) {
+      setSaved(value.practiceAttestationDurationMinutes); setDraft(String(value.practiceAttestationDurationMinutes))
+      toast({ tone: 'info', icon: 'check', title: tr(currentLocale(), 'Настройка сохранена', 'Paramètre enregistré', 'تم حفظ الإعداد'), text: tr(currentLocale(), 'Применяется к новым тренировочным аттестациям', 'S’applique aux nouvelles évaluations blanches', 'ينطبق على الامتحانات التدريبية الجديدة') })
+    }
+  }
+  return <form className="analytics settings-page" onSubmit={save}>
+    <div className="card">
+      <h2 className="card-title">{tr(currentLocale(), 'Тренировочная аттестация', 'Évaluation blanche', 'امتحان تدريبي')}</h2>
+      <p className="muted small">{tr(currentLocale(), 'Длительность применяется к новым попыткам. Уже начатые сохраняют своё время.', 'La durée s’applique aux nouvelles tentatives. Les tentatives en cours conservent leur durée.', 'المدة تنطبق على المحاولات الجديدة، والمحاولات الجارية تحتفظ بمدتها.')}</p>
+      <div className="practice-time-controls">
+        <label>{tr(currentLocale(), 'Время в минутах', 'Durée en minutes', 'المدة بالدقائق')} <input type="number" min="1" max="2147483647" step="1" value={draft} disabled={saved === null || saving} onChange={e => setDraft(e.target.value)} /></label>
+        <button className="primary" disabled={saving || saved === null || !valid || minutes === saved}>{tr(currentLocale(), 'Сохранить', 'Enregistrer', 'حفظ')}</button>
       </div>
     </div>
   </form>

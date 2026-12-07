@@ -635,7 +635,8 @@ class BoardTests implements DisposableBean {
      */
     Map<String, Object> settings() {
         var day = attestationPlanDate();
-        return obj("studentStart", studentStart(), "attestationPlanDate", day == null ? null : day.toString());
+        return obj("studentStart", studentStart(), "attestationPlanDate", day == null ? null : day.toString(), "practiceAttestationDurationMinutes",
+                   AttestationPractice.minutes(db));
     }
 
     /**
@@ -646,12 +647,17 @@ class BoardTests implements DisposableBean {
     }
 
     /**
-     * PUT /api/admin/board/settings {studentStart?: boolean, attestationPlanDate?: "YYYY-MM-DD" | null}: only the fields
+     * PUT /api/admin/board/settings {studentStart?: boolean, attestationPlanDate?: "YYYY-MM-DD" | null, practiceAttestationDurationMinutes?: positive integer}: only the fields
      * present (at least one).
      */
     Map<String, Object> saveSettings(long admin, Map<String, Object> body) {
-        if (body == null || !body.containsKey("studentStart") && !body.containsKey("attestationPlanDate"))
-            throw new ApiError("INVALID_SETTINGS", "Нужны studentStart и/или attestationPlanDate");
+        if (body == null || !body.containsKey("studentStart") && !body.containsKey("attestationPlanDate") && !body.containsKey("practiceAttestationDurationMinutes"))
+            throw new ApiError("INVALID_SETTINGS", "Укажите хотя бы одну настройку");
+        if (body.containsKey("practiceAttestationDurationMinutes")) {
+            Object value = body.get("practiceAttestationDurationMinutes");
+            if (!(value instanceof Integer minutes) || minutes <= 0)
+                throw new ApiError("INVALID_SETTINGS", "practiceAttestationDurationMinutes — положительное целое число");
+        }
         if (body.containsKey("studentStart")) {
             if (!(body.get("studentStart") instanceof Boolean on))
                 throw new ApiError("INVALID_SETTINGS", "studentStart — true или false");
@@ -671,6 +677,8 @@ class BoardTests implements DisposableBean {
                 db.update("insert into app_settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value", ATTESTATION_PLAN_KEY, day.toString());
             log.info("Board settings changed by admin {}: attestations cover the plan of {}", admin, day == null ? "their own day" : day);
         }
+        if (body.containsKey("practiceAttestationDurationMinutes"))
+            db.update("insert into app_settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value", AttestationPractice.MINUTES_KEY, body.get("practiceAttestationDurationMinutes").toString());
         return settings();
     }
 

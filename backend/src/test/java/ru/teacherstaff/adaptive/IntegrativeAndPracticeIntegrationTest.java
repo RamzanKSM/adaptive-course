@@ -53,6 +53,7 @@ class IntegrativeAndPracticeIntegrationTest {
   @BeforeEach void prepare() {
     db.update("update users set password_hash=? where login='admin'", new BCryptPasswordEncoder().encode("admin-pass"));
     db.update("update tasks set active=0 where mode in ('INTEGRATIVE','ATTESTATION_PRACTICE')");
+    db.update("delete from app_settings where key=?", AttestationPractice.MINUTES_KEY);
     now = START;
     when(clock.instant()).thenAnswer(i -> now);
     when(clock.getZone()).thenReturn(ZoneOffset.UTC);
@@ -236,6 +237,35 @@ class IntegrativeAndPracticeIntegrationTest {
     iteration(user, course.get(6));
     assertEquals(9, offer(token).path("levelTopics").asInt(), "the highest level within the prefix");
     assertEquals(0, offer(token).path("history").size());
+  }
+
+  @Test void configurablePracticeMinutesApplyOnlyToNewAttempts() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = student("practice-minutes"); long user = studentId("practice-minutes");
+    var course = course(); masteredExcept(user, course.get(9));
+    long waiting = task(course.get(9), 1, "minutes waiting");
+    poolTask(AttestationBank.PRACTICE, course.get(8), "minutes-first");
+    poolTask(AttestationBank.PRACTICE, course.get(8), "minutes-second");
+    start(token);
+    assertEquals(10, read(admin, get("/api/admin/board/settings")).path("practiceAttestationDurationMinutes").asInt());
+    assertEquals(10, offer(token).path("minutes").asInt());
+    var first = read(token, startPractice()).path("practice");
+    long id = first.path("id").asLong();
+    assertEquals(600, first.path("secondsLeft").asInt());
+    for (String invalid : List.of("0", "-1", "1.5", "null", "\"15\"", "2147483648"))
+      expect(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"practiceAttestationDurationMinutes\":" + invalid + "}"), 400, "INVALID_SETTINGS");
+    assertEquals(25, read(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"practiceAttestationDurationMinutes\":25}")).path("practiceAttestationDurationMinutes").asInt());
+    assertEquals(25, offer(token).path("minutes").asInt());
+    now = START.plusSeconds(60);
+    var ongoing = read(token, get("/api/learning/next")).path("practice");
+    assertEquals(10, ongoing.path("minutes").asInt());
+    assertEquals(540, ongoing.path("secondsLeft").asInt());
+    assertEquals(first.path("deadlineAt"), ongoing.path("deadlineAt"));
+    read(token, post("/api/attestation-practice/{id}/finish", id));
+    var second = read(token, startPractice()).path("practice");
+    assertEquals(25, second.path("minutes").asInt());
+    assertEquals(1500, second.path("secondsLeft").asInt());
+    db.update("update tasks set active=0 where id=?", waiting);
   }
 
   @Test void aPracticePausesTheLessonTaskClosesTheAssistantWhileTheTimerRunsAndMovesNoProgress() throws Exception {
