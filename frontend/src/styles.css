@@ -689,6 +689,28 @@ button.danger-solid:hover:not(:disabled) { background: #c8363b; }
 .detail-task-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .detail-task-head .small-button { margin-top: 0; padding: 5px 10px; font-size: 12px; }
 summary.revoked { color: #a1440f; }
+/* The teacher's lesson view: tasks as compact rows, each opens into its attempts and assistant messages in time order. */
+.detail-task-list { display: grid; gap: 6px; }
+.detail-task.compact { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.detail-task.compact[open] { border-color: var(--line-strong); }
+.detail-task-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; font-weight: 600; list-style: none; }
+.detail-task-row::-webkit-details-marker { display: none; }
+.detail-task-row:hover { background: var(--surface-2); border-radius: 12px; }
+.task-status { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); background: var(--surface-2); }
+.task-status.passed { color: var(--success); background: var(--success-soft); }
+.task-status.open { color: #b4472a; background: var(--danger-soft); }
+.task-status.revoked { color: #a1440f; background: #fbeee2; }
+.task-row-main { display: grid; flex: 1; min-width: 0; }
+.task-row-main b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.task-row-main small { color: var(--muted); font-size: 12px; font-weight: 500; }
+.task-row-meta { display: flex; align-items: center; gap: 10px; flex: none; color: var(--muted); font-size: 12px; }
+.task-row-meta > span { display: inline-flex; align-items: center; gap: 3px; }
+.detail-task-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
+.detail-task-body .detail-task-head { align-items: flex-start; }
+.task-statement { margin-top: 6px; }
+.task-timeline { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.task-timeline .timeline-attempt { margin: 0; }
+.task-timeline .message { animation: none; }
 .redo-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 9px 12px; border-radius: 12px; background: #fff1e6; color: #8a3b0c; font-size: 14px; font-weight: 650; }
 
 /* ───────── Active lessons, LLM settings, chat quota ───────── */
@@ -869,6 +891,7 @@ summary.revoked { color: #a1440f; }
 .hard-dialog button.danger:hover { filter: brightness(1.08); }
 .pill.hard { display: inline-flex; align-items: center; gap: 3px; background: #ffe9e2; color: #c2410c; }
 .pill.hard.on { color: #fff; background: linear-gradient(135deg, #ff9a1a, #e5402b); }
+.pill.hard.forbidden { color: var(--muted); background: var(--surface-2); text-decoration: line-through; }
 .hard-chip { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; padding: 1px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 850; color: #fff; background: linear-gradient(135deg, #ff9a1a, #e5402b); vertical-align: 2px; }
 .replaced-chip { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); font-size: 11px; font-weight: 700; color: var(--muted); vertical-align: 2px; }
 .detail-switches { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-left: auto; }
@@ -1697,3 +1720,21 @@ html :is(code, pre, kbd, samp, .code-editor, .cm-editor, .console-out, .parsons-
 
 .practice-date { display: grid; gap: 7px; margin: 18px 0; text-align: left; font-weight: 650; }
 .practice-date select { width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 11px; background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; }
+
+/* ───────── One group choice for every teacher tab and the weekly schedule ───────── */
+.group-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: -6px 0 16px; }
+.group-picker label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.group-picker select { min-width: 180px; }
+.schedule-now { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.schedule-now .small-button { margin-top: 0; padding: 4px 10px; font-size: 12px; }
+.topic-filters button.member { border-color: var(--ink); }
+.subgroup-note { align-self: center; }
+.schedule-card > summary { display: flex; align-items: center; gap: 8px; list-style: none; }
+.schedule-card > summary::-webkit-details-marker { display: none; }
+.schedule-card > summary small { margin-left: auto; font-weight: 600; font-size: 12px; }
+.schedule-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.schedule-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13.5px; font-weight: 600; }
+.schedule-list .small-button { margin-top: 0; padding: 4px 8px; }
+.schedule-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.schedule-form select, .schedule-form input { width: auto; }
+.schedule-groups { margin: 0; flex-basis: 100%; }

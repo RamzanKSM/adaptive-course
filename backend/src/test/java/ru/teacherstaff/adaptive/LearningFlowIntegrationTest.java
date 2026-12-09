@@ -122,6 +122,24 @@ class LearningFlowIntegrationTest {
     assertNull(context.getValue().latestSubmissionSource());
   }
 
+  @Test void chatStaysOpenForTheTaskJustSolved() throws Exception {
+    String token=createStudentAndLogin("chat-solved-student"); long student=studentId("chat-solved-student"); submitDiagnostic(token,student,false); int lesson=start(token);
+    long task=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("task").path("id").asLong();
+    long lessonId=db.queryForObject("select id from lessons where user_id=? and lesson_number=?",Long.class,student,lesson);
+    db.update("insert into submissions(lesson_id,task_id,source_code,passed,runner_output) values(?,?,?,?,?)",lessonId,task,"accepted code",1,"ok");
+    when(tutor.reply(anyLong(),any(TutorContext.class),anyString())).thenReturn("Твой цикл проходит по всем элементам.");
+    // Before «Следующая задача» the solved task is still on screen: the student may ask how the solution works.
+    mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("content","Почему прошло?","taskId",String.valueOf(task),"sourceCode","accepted code")))).andExpect(status().isOk());
+    var context=org.mockito.ArgumentCaptor.forClass(TutorContext.class); verify(tutor).reply(eq(student),context.capture(),eq("Почему прошло?"));
+    assertEquals(task,context.getValue().taskId());
+    assertEquals(Boolean.TRUE,context.getValue().latestSubmissionPassed());
+    assertEquals("accepted code",context.getValue().latestSubmissionSource());
+    assertEquals(List.of(task,task),db.queryForList("select task_id from chat_messages where lesson_id=? order by id",Long.class,lessonId),"the question and the answer belong to the solved task");
+    // Another task id is still refused.
+    var refused=json.readTree(mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("content","А эта?","taskId",String.valueOf(task+1000),"sourceCode","x")))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
+    assertEquals("CHAT_TASK_MISMATCH",refused.path("error").asText());
+  }
+
   @Test void successfulTasksCompleteOnlyScheduledIterations() throws Exception {
     String token=createStudentAndLogin("progress-student"); long student=studentId("progress-student"); submitDiagnostic(token,student,false);
     db.update("update student_languages set starting_block=0 where user_id=?",student);
@@ -1111,12 +1129,11 @@ class LearningFlowIntegrationTest {
     } finally { db.update("delete from app_settings where key='hard_mode_chat'"); }
   }
 
-  @Test void hardModeNeedsTheTeachersPermissionAndUsesItsOwnAlgorithmicTasks() throws Exception {
+  @Test void hardModeOpensToEveryoneWhoPassedTheCourseAndUsesItsOwnAlgorithmicTasks() throws Exception {
     String admin=login("admin","admin-pass");
     String token=createStudentAndLogin("hard-student"); long student=studentId("hard-student"); submitDiagnostic(token,student,false);
-    mvc.perform(patch("/api/me/hard-mode").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true,\"language\":\"JAVA\"}")).andExpect(status().isBadRequest());
-    mvc.perform(patch("/api/admin/students/{id}/hard-mode",student).cookie(cookie(admin)).contentType(MediaType.APPLICATION_JSON).content("{\"allowed\":true}")).andExpect(status().isOk());
-    // Allowed, but the course is not passed once yet: the mode stays closed and says how much is left.
+    assertEquals(1,db.queryForObject("select hard_mode_allowed from users where id=?",Integer.class,student),"no permission needed: a new student is not forbidden");
+    // Not forbidden, but the course is not passed once yet: the mode stays closed and says how much is left.
     var notReady=json.readTree(mvc.perform(patch("/api/me/hard-mode").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true,\"language\":\"JAVA\"}"))
         .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
     assertEquals("HARD_MODE_NOT_READY",notReady.path("error").asText()); assertTrue(notReady.path("message").asText().contains("Осталось тем: 44"),notReady.toString());
@@ -1139,9 +1156,11 @@ class LearningFlowIntegrationTest {
     db.update("insert into successful_task_credit(user_id,task_id) values(?,?)",student,hardTaskId);
     var progress=json.readTree(mvc.perform(get("/api/progress").cookie(cookie(token))).andReturn().getResponse().getContentAsString());
     assertEquals(1,progress.path("hardSolved").asInt()); assertEquals(1,progress.path("solvedTasks").asInt());
-    // Taking the permission away switches the mode off.
+    // The teacher forbids it: the mode goes off and the student cannot switch it on again.
     mvc.perform(patch("/api/admin/students/{id}/hard-mode",student).cookie(cookie(admin)).contentType(MediaType.APPLICATION_JSON).content("{\"allowed\":false}")).andExpect(status().isOk());
     assertEquals(0,db.queryForObject("select hard_mode_on from users where id=?",Integer.class,student));
+    var forbidden=json.readTree(mvc.perform(patch("/api/me/hard-mode").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true,\"language\":\"JAVA\"}")).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
+    assertEquals("HARD_MODE_NOT_ALLOWED",forbidden.path("error").asText());
     var list=json.readTree(mvc.perform(get("/api/admin/students").cookie(cookie(admin))).andReturn().getResponse().getContentAsString());
     for(var row:list.path("students")) if(row.path("id").asLong()==student) assertEquals(0,row.path("hardModeAllowed").asInt());
   }

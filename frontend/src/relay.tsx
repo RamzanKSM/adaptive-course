@@ -1,3 +1,4 @@
+import { useOneGroup } from './groups'
 import { currentLocale, tr } from './locale'
 import { uiText } from './uiText'
 import CodeMirror from '@uiw/react-codemirror'
@@ -23,7 +24,6 @@ interface RelayMe { role: 'ADMIN' | 'STUDENT'; relay: RelayView | null }
 
 const POLL_MS = 1_000, LAYER_POLL_MS = 5_000, SAVE_DEBOUNCE_MS = 300, LOCK_BEFORE_MS = 300, FLASH_MS = 2_600
 const COURSE: Record<CourseLanguage, string> = { JAVA: 'Java', PYTHON: 'Python' }
-const GROUP_KEY = 'relay.group'
 
 const ms = (iso: string | null | undefined) => iso ? Date.parse(iso) : NaN
 const stepWord = (n: number) => tr(currentLocale(), plural(n, 'шаг', 'шага', 'шагов'), n === 1 ? 'étape' : 'étapes', 'مرحلة')
@@ -271,13 +271,12 @@ const relayOutcome = (outcome: RelayOutcome) => {
   return tr(currentLocale(), OUTCOME[outcome], ...labels[outcome])
 }
 
-function readGroup() { try { return localStorage.getItem(GROUP_KEY) ?? '' } catch { return '' } }
-function saveGroup(group: string) { try { localStorage.setItem(GROUP_KEY, group) } catch { /* not kept */ } }
 
 /** The teacher's console: open a relay for a group, run it, see the reference of the step and who did what; «На доску» sends it to the board station, «Показ» fills this screen. */
 function RelayConsole({ onClose }: { onClose: () => void }) {
   const [data, setData] = useState<RelayAdmin | null>(null)
-  const [group, setGroup] = useState(readGroup)
+  /** The teacher's group choice of every tab (one subgroup of a whole-group choice); the first group until there is one. */
+  const [group, setGroup] = useOneGroup(data?.groups ?? null)
   const [taskKey, setTaskKey] = useState('')
   const [seconds, setSeconds] = useState('25')
   const [busy, setBusy] = useState<string | null>(null)
@@ -286,8 +285,7 @@ function RelayConsole({ onClose }: { onClose: () => void }) {
   const view = data?.relay ?? null
   const flash = useFlash(view)
   const poll = usePoll(() => api<RelayAdmin>(`/admin/relay?group=${encodeURIComponent(group)}`), POLL_MS, true,
-    d => { setData(d); if (!group && d.groups.length) setGroup(d.groups[0]) }, e => setError(e instanceof Error ? e.message : tr(currentLocale(), "Нет связи", "Connexion perdue", "الاتصال انقطع")))
-  useEffect(() => { if (group) saveGroup(group) }, [group])
+    d => setData(d), e => setError(e instanceof Error ? e.message : tr(currentLocale(), "Нет связи", "Connexion perdue", "الاتصال انقطع")))
   useEffect(() => { if (!show) return; const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setShow(false) }; window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc) }, [show])
 
   async function act(action: string, confirmText?: string) {

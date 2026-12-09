@@ -58,6 +58,34 @@ class PairWorkIntegrationTest {
     when(clock.getZone()).thenReturn(ZoneOffset.UTC);
   }
 
+  /** The weekly schedule (GroupSchedule): a slot of one group or the whole group, validation, renames, admin only. */
+  @Test void scheduleSlotsHoldGroupsAndFollowRenames() throws Exception {
+    String admin = login("admin", "admin-pass");
+    studentRow("sch-a", "Анна", "SCH-1/1"); studentRow("sch-b", "Борис", "SCH-1/2");
+    String student = createStudent("sch-c", "Вера", "SCH-1/1");
+    var whole = Map.of("weekday", 2, "start", "10:00", "end", "11:30", "language", "PYTHON", "groups", List.of("SCH-1/1", "SCH-1/2", "unknown"));
+    var slots = read(admin, post("/api/admin/schedule").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(whole))).path("slots");
+    JsonNode slot = null;
+    for (var s : slots) if (s.path("start").asText().equals("10:00") && s.path("weekday").asInt() == 2) slot = s;
+    assertNotNull(slot, slots.toString());
+    assertEquals(List.of("SCH-1/1", "SCH-1/2"), json.convertValue(slot.path("groups"), List.class), "an unknown group is dropped");
+    assertEquals("PYTHON", slot.path("language").asText()); assertEquals("11:30", slot.path("end").asText());
+    expect(admin, post("/api/admin/schedule").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("weekday", 2, "start", "12:00", "end", "11:00", "groups", List.of("SCH-1/1")))), status().isBadRequest(), "INVALID_SLOT");
+    expect(admin, post("/api/admin/schedule").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("weekday", 8, "start", "10:00", "end", "11:00", "groups", List.of("SCH-1/1")))), status().isBadRequest(), "INVALID_SLOT");
+    expect(admin, post("/api/admin/schedule").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("weekday", 3, "start", "10:00", "end", "11:00", "groups", List.of("unknown")))), status().isBadRequest(), "INVALID_SLOT");
+    expect(student, get("/api/admin/schedule"), status().isBadRequest(), "FORBIDDEN");
+    // A renamed group stays in its slots; a group removed from everyone leaves them.
+    read(admin, post("/api/admin/groups/rename").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("from", "SCH-1/2", "to", "SCH-1/B"))));
+    long id = slot.path("id").asLong();
+    assertEquals(List.of("SCH-1/1", "SCH-1/B"), db.queryForList("select group_name from schedule_slot_groups where slot_id=? order by group_name", String.class, id));
+    var removal = new HashMap<String, Object>(); removal.put("from", "SCH-1/B"); removal.put("to", null);
+    read(admin, post("/api/admin/groups/rename").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(removal)));
+    assertEquals(List.of("SCH-1/1"), db.queryForList("select group_name from schedule_slot_groups where slot_id=?", String.class, id));
+    read(admin, delete("/api/admin/schedule/{id}", id));
+    assertEquals(0, count("select count(*) from schedule_slots where id=?", id));
+    expect(admin, delete("/api/admin/schedule/{id}", id), status().isBadRequest(), "SLOT_NOT_FOUND");
+  }
+
   @Test void medianAndMoscowWeeks() {
     assertEquals(20.0, PairWork.median(List.of(27, 11, 20, 19, 26))); assertEquals(19.5, PairWork.median(List.of(20, 11, 19, 27)));
     assertEquals(LocalDate.of(2031, 3, 3), PairWork.week(Instant.parse("2031-03-09T20:59:59Z")), "Sunday 23:59 in Moscow");

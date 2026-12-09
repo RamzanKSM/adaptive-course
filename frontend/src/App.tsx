@@ -21,8 +21,9 @@ import { LlmSettingsView, PracticeSettingsView } from './settings'
 import { DrawSettingsView } from './wheel'
 import { ConsolePanel, consoleText, type ConsoleOrigin } from './console'
 import { DangerFrame, HardModeDialog, HardModeSwitch, HeaderTapes } from './hardmode'
-import { GroupFilter, GroupOptions, groupCounts, inGroup, NO_GROUP, useGroupFilter } from './groups'
-import type { ActiveLesson, Attempt, AttestationPractice, BoardFormat, ChatMessage, ChatQuota, ConsoleRun, CourseLanguage, Diagnostic, Id, LearningNext, Lesson, LessonDetail, LlmStatus, MeResponse, Practice, PracticeAttempt, PracticeByLanguage, Progress, Retake, RetakeHistory, SkillProgress, Student, Task, User, Review, OutputMismatch } from './types'
+import { GroupFilter, GroupOptions, groupCounts, groupsOf, inGroup, useGroupFilter } from './groups'
+import { GroupPicker, ScheduleEditor, useSchedule } from './schedule'
+import type { ActiveLesson, Attempt, LessonDetailTask, AttestationPractice, BoardFormat, ChatMessage, ChatQuota, ConsoleRun, CourseLanguage, Diagnostic, Id, LearningNext, Lesson, LessonDetail, LlmStatus, MeResponse, Practice, PracticeAttempt, PracticeByLanguage, Progress, Retake, RetakeHistory, SkillProgress, Student, Task, User, Review, OutputMismatch } from './types'
 
 const UNKNOWN = 'Не знаю'
 const fmt = (value?: string | null) => {
@@ -586,7 +587,7 @@ function Hud({ progress }: { progress: Progress }) {
       <Ring value={level.into / level.need} size={58}><b>{level.level}</b></Ring>
       <div className="hud-level-text">
         <small>{uiText("Уровень")} {level.level}</small>
-        <b>{tr(currentLocale(), level.rank, ["Débutant", "Explorateur", "Praticien", "Codeur", "Développeur", "Ingénieur", "Maître du code"][Math.min(level.level - 1, 6)], ["مبتدئ", "مستكشف", "ممارس", "مبرمج", "مطوّر", "مهندس", "أستاذ البرمجة"][Math.min(level.level - 1, 6)])}</b>
+        <b>{level.rank}</b>
         <div className="xp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={level.need} aria-valuenow={level.into} aria-label={uiText("Опыт до следующего уровня")}><i style={{ width: `${(level.into / level.need) * 100}%` }} /></div>
         <small className="xp-caption"><span className="tabular">{xp}</span> {uiText("XP · ещё")} {level.need - level.into} {uiText("до уровня")} {level.level + 1}</small>
       </div>
@@ -1389,9 +1390,10 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
   const [name, setName] = useState(''); const [login, setLogin] = useState(''); const [password, setPassword] = useState(''); const [group, setGroup] = useState(''); const [creating, setCreating] = useState(false)
   const [view, setView] = useState<'students' | 'progress' | 'pairs' | 'board' | 'llm' | 'settings'>('students')
   const toast = useToast()
-  const [groupFilter, setGroupFilter] = useGroupFilter('rmzn-admin-group', students ? [...new Set(students.map(s => s.group).filter((g): g is string => !!g))] : null)
+  const [groupFilter, setGroupFilter] = useGroupFilter(students ? [...new Set(students.map(s => s.group).filter((g): g is string => !!g))] : null)
   /** Picking a group also fills it in for the next new account, the usual way to add students to a group. */
-  const chooseGroup = (value: string) => { setGroupFilter(value); setGroup(value === NO_GROUP ? '' : value) }
+  const chooseGroup = (value: string) => { setGroupFilter(value); setGroup(groupsOf(value).length === 1 ? value : '') }
+  const schedule = useSchedule(request)
   // The open card follows the list: a renamed group or changed login shows there too.
   const load = useCallback(() => request(() => api<{ students: Student[] }>('/admin/students')).then(s => {
     if (!s) return
@@ -1446,7 +1448,8 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
   const active = VIEWS.indexOf(view)
   const tab = (key: typeof view, icon: Parameters<typeof Icon>[0]['name'], title: string, short: string, onClick = () => setView(key)) =>
     <button role="tab" aria-label={uiText(title)} aria-selected={view === key} className={view === key ? 'active' : ''} onClick={onClick}><Icon name={icon} size={16} /> <span className="tab-long">{uiText(title)}</span><span className="tab-short">{uiText(short)}</span></button>
-  const tabs = <nav className="segmented admin-tabs six" role="tablist" style={{ '--active': active, '--col': active % 3, '--row': Math.floor(active / 3) } as CSSProperties}>
+  const groupList = students ? groupCounts(students, s => s.group).groups.map(g => g.name) : null
+  const tabs = <><nav className="segmented admin-tabs six" role="tablist" style={{ '--active': active, '--col': active % 3, '--row': Math.floor(active / 3) } as CSSProperties}>
     <span className="segmented-thumb" aria-hidden="true" />
     {tab('students', 'user', 'Студенты', 'Студенты')}
     {tab('progress', 'target', 'Прогресс', 'Прогресс', () => { setProgressFocus(null); setView('progress') })}
@@ -1454,10 +1457,9 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
     {tab('board', 'flag', 'К доске', 'К доске')}
     {tab('llm', 'chart', 'Аналитика LLM', 'LLM')}
     {tab('settings', 'sparkle', 'Настройки', 'Настройки')}
-  </nav>
-  const groupList = students ? groupCounts(students, s => s.group).groups.map(g => g.name) : null
+  </nav>{view !== 'settings' && <GroupPicker groups={groupList} slots={schedule.slots} current={schedule.current} />}</>
   if (view === 'progress') return <>{tabs}<ProgressAnalytics request={request} onOpenStudent={openStudent} focus={progressFocus} /></>
-  if (view === 'pairs') return <>{tabs}<PairWork request={request} groups={groupList} /></>
+  if (view === 'pairs') return <>{tabs}<PairWork request={request} groups={groupList} current={schedule.current} /></>
   if (view === 'board') return <>{tabs}<BoardAdmin request={request} groups={groupList} onBecomeStation={onBecomeStation} /></>
   if (view === 'llm') return <>{tabs}<LlmAnalytics request={request} /></>
   if (view === 'settings') return <>{tabs}<PracticeSettingsView request={request} /><LlmSettingsView request={request} /><DrawSettingsView request={request} /></>
@@ -1490,16 +1492,17 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
           <button className="primary" disabled={creating}>{creating ? <><Spinner /> {uiText("Создаём…")}</> : uiText("Создать")}</button>
         </form>
       </div>
+      {students && <ScheduleEditor request={request} groups={groupNames} slots={schedule.slots} onChange={schedule.setSlots} />}
       {students && <div className="group-bar enter">
         <GroupFilter total={students.length} groups={counts.groups} ungrouped={counts.ungrouped} value={groupFilter} onChange={chooseGroup} />
-        {groupFilter && groupFilter !== NO_GROUP && <RenameGroup group={groupFilter} groups={groupNames} request={request} onRenamed={to => { chooseGroup(to ?? ''); load() }} />}
+        {groupsOf(groupFilter).length === 1 && <RenameGroup group={groupFilter} groups={groupNames} request={request} onRenamed={to => { chooseGroup(to ?? ''); load() }} />}
       </div>}
       <div className="student-list enter">{!students || !visible ? <p className="muted list-note">{uiText("Загружаем…")}</p> : visible.length
         ? visible.map((s, i) => <button key={s.id} className={selected?.id === s.id ? 'student selected' : 'student'} aria-pressed={selected?.id === s.id} onClick={() => setSelected(s)} style={{ animationDelay: `${i * 30}ms` }}>
           <span className="avatar" aria-hidden="true">{initials(s.displayName)}</span>
           <span className="student-meta"><b>{s.displayName}</b><small>{s.login}{s.group && <span className="group-tag">{s.group}</span>}</small>
             {s.activeLessons?.map(l => <ActiveLessonBadge key={l.language} lesson={l} />)}</span>
-          {!!s.hardModeAllowed && <i className={`pill hard ${s.hardModeOn ? 'on' : ''}`} title={s.hardModeOn ? uiText("Hard mode включён") : uiText("Допуск к hard mode есть, режим выключен")}><Icon name="flame" size={12} /> HARD</i>}
+          {(!!s.hardModeOn || !s.hardModeAllowed) && <i className={`pill hard ${s.hardModeOn ? 'on' : 'forbidden'}`} title={s.hardModeOn ? uiText("Hard mode включён") : tr(currentLocale(), "Hard mode запрещён преподавателем", "Mode difficile interdit par l’enseignant", "الأستاذ قفل الوضع الصعب")}><Icon name="flame" size={12} /> HARD</i>}
           <i className={s.llmEnabled ? 'pill on' : 'pill'}>LLM</i>
         </button>)
         : <p className="muted list-note">{students.length ? uiText("В этой группе студентов нет.") : uiText("Студентов пока нет. Создай первую учётную запись выше.")}</p>}</div>
@@ -1699,7 +1702,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
     const result = await request(() => patch<{ hardModeAllowed: boolean }>(`/admin/students/${student.id}/hard-mode`, { allowed }))
     if (!result) return
     onUpdated({ ...student, hardModeAllowed: result.hardModeAllowed, hardModeOn: result.hardModeAllowed ? student.hardModeOn : 0 })
-    toast({ tone: 'info', icon: 'flame', title: result.hardModeAllowed ? tr(currentLocale(), "Допуск к hard mode выдан", "Accès au mode difficile accordé", "تم السماح بالوضع الصعب") : tr(currentLocale(), "Hard mode отключён", "Mode difficile désactivé", "الوضع الصعب اتقفل"), text: result.hardModeAllowed ? tr(currentLocale(), `${student.displayName} может включить его сам`, `${student.displayName} peut l’activer lui-même`, `${student.displayName} ممكن يشغلو بنفسه`) : student.displayName })
+    toast({ tone: 'info', icon: 'flame', title: result.hardModeAllowed ? tr(currentLocale(), "Hard mode снова разрешён", "Mode difficile à nouveau autorisé", "الوضع الصعب مسموح تاني") : tr(currentLocale(), "Hard mode запрещён", "Mode difficile interdit", "الوضع الصعب اتقفل"), text: result.hardModeAllowed ? tr(currentLocale(), `${student.displayName} включит его сам, когда пройдёт курс`, `${student.displayName} l’activera lui-même une fois le cours parcouru`, `${student.displayName} حيشغلو بنفسه لما يكمّل الكورس`) : student.displayName })
   }
   async function revoke(lesson: Lesson, task: { id: Id; title: string }) {
     if (!window.confirm(tr(currentLocale(), `Отменить зачёт задачи «${task.title}»? Студенту придётся решить её заново, прогресс по теме будет пересчитан.`, `Annuler la validation de « ${task.title} » ? L’étudiant devra résoudre l’exercice à nouveau et sa progression sera recalculée.`, `تلغي إجازة التمرين «${task.title}»؟ الطالب حيحلو تاني والتقدم في الموضوع حيتحسب من جديد.`))) return
@@ -1722,7 +1725,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
         {onOpenProgress && <button type="button" className="ghost small-button detail-link" onClick={onOpenProgress}><Icon name="target" size={15} /> {uiText("Прогресс")}</button>}</div>
       <div className="detail-switches">
         <label className="switch-label"><span className="muted small">LLM</span><Switch checked={!!student.llmEnabled} onChange={toggle} label={tr(currentLocale(), `LLM для ${student.displayName}`, `LLM pour ${student.displayName}`, `المساعد لـ ${student.displayName}`)} /></label>
-        <label className="switch-label hard" title={uiText("Допуск к hard mode: студент сам включает алгоритмические задачи")}><span className="muted small"><Icon name="flame" size={13} /> Hard</span><Switch checked={!!student.hardModeAllowed} onChange={toggleHard} label={tr(currentLocale(), `Допуск к hard mode для ${student.displayName}`, `Accès au mode difficile pour ${student.displayName}`, `السماح بالوضع الصعب لـ ${student.displayName}`)} /></label>
+        <label className="switch-label hard" title={tr(currentLocale(), "Hard mode разрешён: студент сам включает алгоритмические задачи, когда пройдёт курс. Выключи, чтобы запретить.", "Mode difficile autorisé : l’étudiant active lui-même les exercices algorithmiques une fois le cours parcouru. Désactive pour l’interdire.", "الوضع الصعب مسموح: الطالب بيشغّل التمارين الخوارزمية بنفسه لما يكمّل الكورس. اقفلو عشان تمنعو.")}><span className="muted small"><Icon name="flame" size={13} /> Hard</span><Switch checked={!!student.hardModeAllowed} onChange={toggleHard} label={tr(currentLocale(), `Hard mode разрешён для ${student.displayName}`, `Mode difficile autorisé pour ${student.displayName}`, `الوضع الصعب مسموح لـ ${student.displayName}`)} /></label>
       </div>
     </div>
     {!!student.hardModeAllowed && hardCourses && LANGUAGES.some(language => hardCourses[language]) && <p className="hard-ready muted small">
@@ -1759,19 +1762,61 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
           {!detail.lesson.finishedAt && <button className="ghost small-button" onClick={() => finishLesson(detail.lesson)}><Icon name="flag" size={15} /> {uiText("Завершить урок")}</button>}
         </div>
         <h3 className="section-title">{uiText("Задачи и попытки")}</h3>
-        {detail.tasks.length ? detail.tasks.map(t => <article key={t.id} className="detail-task">
-          <div className="detail-task-head"><b>{!!t.hard && <span className="hard-chip"><Icon name="flame" size={12} /> HARD</span>}{!!t.integrative && <span className="integ-chip" title={uiText("Задача 3-й итерации: тема вместе с 1–2 пройденными, как на аттестации")}><Icon name="target" size={11} /> {uiText("Комплексная задача")}</span>}{!!t.practice && <span className="retake-chip practice" title={uiText("Задача тренировочной аттестации: на итерации, освоение и оценки не влияет")}>{uiText("тренировочная аттестация")}</span>}{t.retakeSkill && !t.practice && <span className="retake-chip" title={uiText("Задача из повторения пройденной темы: на итерации и освоение не влияет")}>{uiText("повторение ·")} {t.retakeSkill}</span>}{t.title}{!!t.replaced && <span className="replaced-chip" title={t.practice ? uiText("Тренировка закончилась раньше, чем задача была решена") : t.retakeSkill ? uiText("Повторение закончилось раньше, чем задача была решена") : uiText("Студент переключил hard mode, начал повторение темы или тренировочную аттестацию — задача снята с урока")}>{t.practice ? uiText("снята в конце тренировки") : t.retakeSkill ? uiText("снята в конце повторения") : uiText("снята с урока")}</span>}</b>
-            {t.submissions.some(a => a.passed && !a.revokedAt) && <button className="ghost danger small-button" onClick={() => revoke(detail.lesson, t)} title={uiText("Студенту придётся решить задачу заново")}><Icon name="refresh" size={14} /> {uiText("Отменить зачёт")}</button>}
-          </div>
-          <Markdown>{t.statement}</Markdown>
-          {t.submissions.length ? t.submissions.map(a => <details key={a.id}><summary className={a.revokedAt ? 'revoked' : a.passed ? 'passed' : 'not-passed'}><Icon name={a.revokedAt ? 'refresh' : a.passed ? 'check' : 'x'} size={14} /> {a.revokedAt ? tr(currentLocale(), `зачёт отменён ${fmt(a.revokedAt)}`, `validation annulée ${fmt(a.revokedAt)}`, `الإجازة أُلغيت ${fmt(a.revokedAt)}`) : a.passed ? uiText("принято") : uiText("не принято")} · {fmt(a.createdAt)}</summary><pre>{a.sourceCode}</pre>{a.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}{a.review ? <ReviewVerdict review={a.review} /> : a.output && <pre>{a.output}</pre>}{a.console && <ConsolePanel run={a.console} origin="attempt" language={detail.lesson.language ?? 'JAVA'} />}</details>) : <p className="muted small">{uiText("Попыток не было.")}</p>}
-        </article>) : <p className="muted">{uiText("Задач в этом уроке не было.")}</p>}
+        {detail.tasks.length ? <div className="detail-task-list">{detail.tasks.map((t, i) => <LessonTaskRow key={t.id} task={t} number={i + 1} language={detail.lesson.language ?? 'JAVA'} onRevoke={() => revoke(detail.lesson, t)} />)}</div>
+          : <p className="muted">{uiText("Задач в этом уроке не было.")}</p>}
         <h3 className="section-title">{uiText("Чат")}</h3>
         {detail.chat.length ? <div className="messages static" ref={chatRef}>{detail.chat.map(m => <div key={m.id} className={`message ${m.role === 'STUDENT' ? 'student' : 'assistant'}`}><Markdown>{m.content}</Markdown><small>{m.role === 'STUDENT' ? uiText("Студент") : uiText("Помощник")} · {fmt(m.createdAt)}</small></div>)}</div> : <p className="muted">{uiText("Переписки не было.")}</p>}
       </div>}
     </>}
     <DeleteAccount student={student} request={request} onDeleted={onDeleted} />
   </aside>
+}
+
+/** Comparable form of a server time: SQLite "2026-12-08 12:00:00" and ISO "2026-12-08T12:00:00Z". */
+const timeKey = (value?: string | null) => (value ?? '').slice(0, 19).replace('T', ' ')
+
+/**
+ * One task of a lesson in the teacher's view: a compact row (status, topic, attempts, questions to the assistant); opened,
+ * the statement and, in time order, the attempts and the assistant messages about the task.
+ */
+function LessonTaskRow({ task: t, number, language, onRevoke }: { task: LessonDetailTask; number: number; language: CourseLanguage; onRevoke: () => void }) {
+  const locale = currentLocale()
+  const credited = t.submissions.some(a => a.passed && !a.revokedAt)
+  const revoked = !credited && t.submissions.some(a => a.revokedAt)
+  const status: { key: string; icon: Icon; text: string } = credited ? { key: 'passed', icon: 'check', text: tr(locale, 'решена', 'résolu', 'اتحلّت') }
+    : revoked ? { key: 'revoked', icon: 'refresh', text: tr(locale, 'зачёт отменён', 'validation annulée', 'الإجازة أُلغيت') }
+    : t.replaced ? { key: 'replaced', icon: 'x', text: t.practice ? uiText("снята в конце тренировки") : t.retakeSkill ? uiText("снята в конце повторения") : uiText("снята с урока") }
+    : { key: 'open', icon: 'x', text: tr(locale, 'не решена', 'non résolu', 'ما اتحلّت') }
+  const questions = t.chat.filter(m => m.role === 'STUDENT').length
+  const timeline: { at: string; order: number; attempt?: LessonDetailTask['submissions'][number]; message?: ChatMessage }[] = [
+    ...t.submissions.map(a => ({ at: timeKey(a.createdAt), order: 0, attempt: a })),
+    ...t.chat.map(m => ({ at: timeKey(m.createdAt), order: 1, message: m })),
+  ].sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order)
+  const first = timeline[0]?.at
+  return <details className={`detail-task compact ${status.key}`}>
+    <summary className="detail-task-row">
+      <span className={`task-status ${status.key}`} title={status.text}><Icon name={status.icon} size={13} /></span>
+      <span className="task-row-main">
+        <b>{number}. {!!t.hard && <span className="hard-chip"><Icon name="flame" size={12} /> HARD</span>}{!!t.integrative && <span className="integ-chip"><Icon name="target" size={11} /> {uiText("Комплексная задача")}</span>}{!!t.practice && <span className="retake-chip practice">{uiText("тренировочная аттестация")}</span>}{t.retakeSkill && !t.practice && <span className="retake-chip">{uiText("повторение ·")} {t.retakeSkill}</span>}{t.title}</b>
+        <small>{[t.skillTitle, status.text].filter(Boolean).join(' · ')}</small>
+      </span>
+      <span className="task-row-meta">
+        <span title={tr(locale, 'Попыток сдачи', 'Soumissions', 'محاولات التسليم')}><Icon name="play" size={12} /> {t.submissions.length}</span>
+        <span title={tr(locale, 'Вопросов помощнику', 'Questions à l’assistant', 'أسئلة للمساعد')}><Icon name="chat" size={12} /> {questions}</span>
+        {first && <span className="task-row-time">{fmt(first)}</span>}
+      </span>
+    </summary>
+    <div className="detail-task-body">
+      <div className="detail-task-head">
+        <details className="task-statement"><summary>{tr(locale, 'Условие', 'Énoncé', 'نص المسألة')}</summary><Markdown>{t.statement}</Markdown></details>
+        {credited && <button className="ghost danger small-button" onClick={onRevoke} title={uiText("Студенту придётся решить задачу заново")}><Icon name="refresh" size={14} /> {uiText("Отменить зачёт")}</button>}
+      </div>
+      {timeline.length ? <div className="task-timeline">{timeline.map(item => item.attempt
+        ? <details key={`a${item.attempt.id}`} className="timeline-attempt"><summary className={item.attempt.revokedAt ? 'revoked' : item.attempt.passed ? 'passed' : 'not-passed'}><Icon name={item.attempt.revokedAt ? 'refresh' : item.attempt.passed ? 'check' : 'x'} size={14} /> {item.attempt.revokedAt ? tr(locale, `зачёт отменён ${fmt(item.attempt.revokedAt)}`, `validation annulée ${fmt(item.attempt.revokedAt)}`, `الإجازة أُلغيت ${fmt(item.attempt.revokedAt)}`) : item.attempt.passed ? uiText("принято") : uiText("не принято")} · {fmt(item.attempt.createdAt)}</summary><pre>{item.attempt.sourceCode}</pre>{item.attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}{item.attempt.review ? <ReviewVerdict review={item.attempt.review} /> : item.attempt.output && <pre>{item.attempt.output}</pre>}{item.attempt.console && <ConsolePanel run={item.attempt.console} origin="attempt" language={language} />}</details>
+        : <div key={`m${item.message!.id}`} className={`message ${item.message!.role === 'STUDENT' ? 'student' : 'assistant'}`}><Markdown>{item.message!.content}</Markdown><small>{item.message!.role === 'STUDENT' ? uiText("Студент") : uiText("Помощник")} · {fmt(item.message!.createdAt)}</small></div>)}</div>
+        : <p className="muted small">{uiText("Попыток не было.")}</p>}
+    </div>
+  </details>
 }
 
 /** Irreversible, so the teacher types the student's login to confirm; the server checks it too. */

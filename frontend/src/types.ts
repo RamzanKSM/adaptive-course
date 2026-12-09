@@ -5,7 +5,7 @@ export type Role = 'STUDENT' | 'TEACHER' | 'ADMIN'
 export type CourseLanguage = 'JAVA' | 'PYTHON'
 /** Hard mode readiness of one course: ready once every topic has a completed iteration, is mastered or confirmed by the diagnostic. */
 export interface HardModeCourse { ready: boolean; remaining: number }
-/** hardModeAllowed — the teacher's permission; hardModeOn — the student's own switch (only while allowed);
+/** hardModeAllowed — not forbidden by the teacher (true for everyone unless forbidden, V55); hardModeOn — the student's own switch (only while allowed);
  *  hard mode is effective in a course only while hardModeCourses[course].ready (students only). */
 export interface User { id: Id; login: string; role: Role; displayName: string; llmEnabled: Flag; hardModeAllowed?: boolean; hardModeOn?: boolean; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>> }
 export interface MeResponse { user: User; llm: LlmStatus; runner: ServiceStatus }
@@ -32,7 +32,7 @@ export type Grader = 'TESTS' | 'LLM'
 /** A wrong output in a task without hidden tests: the statement's expected output next to what the program printed. */
 export interface OutputMismatch { expected: string; actual: string }
 export interface Attempt { id: Id; passed: Flag; output?: string | null; console?: ConsoleRun | null; grader?: Grader; review?: Review | null; mismatch?: OutputMismatch | null }
-export interface ChatMessage { id: Id | string; role: 'STUDENT' | 'ASSISTANT'; content: string; createdAt?: string }
+export interface ChatMessage { id: Id | string; role: 'STUDENT' | 'ASSISTANT'; content: string; createdAt?: string; taskId?: Id | null }
 /** Practice progress and, separately, the diagnostic result. confirmedByDiagnostic skips practice; it is not practice credit. */
 export interface SkillProgress { skillCode: string; title: string; blockNo?: number; completedIterations: number; iterationSuccesses: number; mastered: Flag; diagnosticCorrect?: number | null; diagnosticTotal?: number | null; confirmedByDiagnostic?: Flag }
 /** «Повторить тему» (POST /retakes): a series of `total` tasks on a closed topic; given — tasks given so far (the current one
@@ -62,8 +62,10 @@ export interface ActiveLesson { language: CourseLanguage; number: number; starte
 /** sessionParticipant — counted in the progress statistics (the teacher switches it off for themself, volunteers, test accounts). */
 export interface Student { id: Id; login: string; role?: Role; displayName: string; llmEnabled: Flag; group?: string | null; activeLessons?: ActiveLesson[]; hardModeAllowed?: Flag; hardModeOn?: Flag; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>>; sessionParticipant?: boolean }
 export interface Submission extends Attempt { sourceCode: string; createdAt: string; revokedAt?: string | null }
-/** integrative — a complex task of a 3rd iteration; practice — a task of «Тренировочная аттестация». */
-export interface LessonDetail { lesson: Lesson; chat: ChatMessage[]; tasks: { id: Id; title: string; statement: string; hard?: Flag; replaced?: Flag; retakeSkill?: string | null; integrative?: Flag; practice?: Flag; submissions: Submission[] }[] }
+/** integrative — a complex task of a 3rd iteration; practice — a task of «Тренировочная аттестация». chat — the assistant
+ * messages about this task (older ones placed by time); the lesson's chat holds them all. Tasks come in lesson order. */
+export interface LessonDetailTask { id: Id; title: string; statement: string; skillTitle?: string | null; hard?: Flag; replaced?: Flag; replacedAt?: string | null; retakeSkill?: string | null; integrative?: Flag; practice?: Flag; submissions: Submission[]; chat: ChatMessage[] }
+export interface LessonDetail { lesson: Lesson; chat: ChatMessage[]; tasks: LessonDetailTask[] }
 export interface LlmUsageTotals { calls: number; errors: number; timeouts: number; avgMs: number; p95Ms: number; inputTokens: number; cachedTokens: number; outputTokens: number; reasoningTokens: number; totalTokens: number; callsWithTokens: number; students: number; tasksAccepted: number; tasksRejected: number }
 export type LlmPurpose = 'CHAT' | 'TASK' | 'EXPLANATION' | 'TASK_REPAIR' | 'REVIEW' | 'TRANSLATION'
 export interface LlmUsage {

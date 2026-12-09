@@ -12,7 +12,7 @@ import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
 import { groupCourse, moscow } from './pairs'
-import { NO_GROUP, useGroupFilter } from './groups'
+import { groupTitle, groupValue, NO_GROUP, useOneGroup } from './groups'
 import { dayNumber, dayString, lagText, plural, shortDay, StatusChip } from './session'
 import type {
   BoardAdminItem, BoardAdminTest, BoardAnswers, BoardAssessment, BoardAttestationPool, BoardCheck, BoardCoverage, BoardCurrent, BoardFormat, BoardGrade, BoardItemKind, BoardJournal, BoardLine,
@@ -914,8 +914,8 @@ function BoardActions({ test, busy, onAct, onEdit }: { test: BoardTestSummary; b
 
 /** Teacher: «К доске» — call a student to the board, follow the test live, read the checks and the LLM assessment, set the grade. */
 export function BoardAdmin({ request, groups, onBecomeStation }: { request: Request; groups: string[] | null; onBecomeStation: () => void }) {
-  const [stored, setGroup] = useGroupFilter('rmzn-board-group', groups)
-  const group = groups && stored && stored !== NO_GROUP && groups.includes(stored) ? stored : groups?.[0] ?? ''
+  /** One group at a time: the teacher's choice in every tab, or one subgroup of a whole-group choice. */
+  const [group, setGroup, subgroups] = useOneGroup(groups)
   const [course, setCourse] = useState<{ group: string; language: CourseLanguage } | null>(null)
   const language = course && course.group === group ? course.language : null
   const [overview, setOverview] = useState<BoardOverview | null>(null)
@@ -1079,6 +1079,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
       <div className="board-desk-filters">
         {overview && overview.active.some(live) && <a className="board-live-link" href="#board-live-tests"><span className="live-dot" />{uiText("Сейчас у доски")} · {overview.active.filter(live).length}</a>}
         <label>{uiText("Группа")} <select value={group} onChange={e => chooseGroup(e.target.value)}>{groups?.map(g => <option key={g}>{g}</option>)}</select></label>
+        {subgroups.length > 0 && <span className="muted small subgroup-note">{tr(currentLocale(), `вся группа ${groupTitle(groupValue(subgroups))}: по подгруппам`, `groupe entier ${groupTitle(groupValue(subgroups))} : par sous-groupe`, `المجموعة كلها ${groupTitle(groupValue(subgroups))}: كل مجموعة فرعية براها`)}</span>}
         <div className="period" role="group" aria-label={uiText("Курс")}>
           {COURSES.map(([key, title]) => <button key={key} type="button" disabled={!language} className={key === language ? 'active' : ''} aria-pressed={key === language} onClick={() => key !== language && chooseCourse(key)}>{title}</button>)}
         </div>

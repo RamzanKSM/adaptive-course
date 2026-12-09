@@ -958,7 +958,7 @@ public class ApiController {
     }
 
     /**
-     * Hard mode works only while the teacher's permission stands.
+     * Hard mode works only while the teacher has not forbidden it (hard_mode_allowed, 1 by default since V55).
      */
     private boolean hardModeOn(long userId) {
         return count("select count(*) from users where id=? and hard_mode_allowed=1 and hard_mode_on=1", userId) > 0;
@@ -1298,6 +1298,8 @@ public class ApiController {
         String editorSource = (String) body.get("sourceCode");
         String consoleOutput = body.get("consoleOutput") instanceof String text && !text.isBlank() ? text : null;
         Object requestedTask = body.get("taskId");
+        Long solvedTask = null;
+        var current = unsolvedTask(l);
         if (editorSource != null || requestedTask != null) {
             if (editorSource == null || requestedTask == null)
                 throw bad("INVALID_CHAT_CONTEXT", "Для кода нужны taskId и sourceCode");
@@ -1309,8 +1311,9 @@ public class ApiController {
             } catch (RuntimeException e) {
                 throw bad("INVALID_CHAT_CONTEXT", "taskId должен быть числом");
             }
-            var current = unsolvedTask(l);
-            if (current == null || requestedTaskId != ((Number) current.get("id")).longValue())
+            // Until «Следующая задача» the student may ask about the task just solved: how the solution works, why it passed.
+            if (current == null && Long.valueOf(requestedTaskId).equals(lastSolvedTask(l))) solvedTask = requestedTaskId;
+            else if (current == null || requestedTaskId != ((Number) current.get("id")).longValue())
                 throw bad("CHAT_TASK_MISMATCH", "Код относится не к текущей задаче урока");
         }
         var chatState = chatStatus(u, lang);
@@ -1321,11 +1324,12 @@ public class ApiController {
             log.info("Chat message of student {} rejected by rate limit (hour {}/{}, day {}/{})", u, quota.hourUsed(), quota.hourLimit(), quota.dayUsed(), quota.dayLimit());
             return ResponseEntity.status(429).header("Retry-After", String.valueOf(quota.retryAfterSeconds())).body(Map.of("error", "LLM_RATE_LIMITED", "message", translations.text(rateLimitMessage(quota), "system-error", List.of()), "quota", quota.view()));
         }
-        db.update("insert into chat_messages(lesson_id,role,content) values(?,?,?)", l.get("id"), "STUDENT", question);
+        Long chatTask = solvedTask != null ? solvedTask : current == null ? null : ((Number) current.get("id")).longValue();
+        db.update("insert into chat_messages(lesson_id,role,content,task_id) values(?,?,?,?)", l.get("id"), "STUDENT", question, chatTask);
         try {
-            String answer = tutor.reply(u, tutorContext(lang, l, editorSource, consoleOutput), question);
+            String answer = tutor.reply(u, tutorContext(lang, l, solvedTask, editorSource, consoleOutput), question);
             touch(u, lang);
-            long id = db.queryForObject("insert into chat_messages(lesson_id,role,content) values(?,?,?) returning id", Long.class, l.get("id"), "ASSISTANT", answer);
+            long id = db.queryForObject("insert into chat_messages(lesson_id,role,content,task_id) values(?,?,?,?) returning id", Long.class, l.get("id"), "ASSISTANT", answer, chatTask);
             return ResponseEntity.ok(Map.of("message", Map.of("id", id, "role", "ASSISTANT", "content", answer, "createdAt", Instant.now().toString()), "llm", llm(u), "quota", llmSettings.chatQuota(u).view()));
         } catch (LlmUnavailableException e) {
             return ResponseEntity.status(503).body(Map.of("error", "LLM_UNAVAILABLE", "message", e.getMessage(), "llm", llm(u)));
@@ -1340,7 +1344,7 @@ public class ApiController {
         String login = validLogin((String) b.get("login"), null), name = validName((String) b.get("displayName")), group = group(b.get("group"));
         boolean enabled = !Boolean.FALSE.equals(b.get("llmEnabled"));
         validatePassword(password);
-        db.update("insert into users(login,password_hash,role,display_name,llm_enabled,group_name) values(?,?,?,?,?,?)", login, passwords.encode(password), "STUDENT", name, enabled ? 1 : 0, group);
+        db.update("insert into users(login,password_hash,role,display_name,llm_enabled,group_name,hard_mode_allowed) values(?,?,?,?,?,?,1)", login, passwords.encode(password), "STUDENT", name, enabled ? 1 : 0, group);
         var created = participantFlag(db.queryForMap("select id,login,role,display_name as displayName,llm_enabled as llmEnabled,group_name as \"group\",session_participant as sessionParticipant from users where login=?", login));
         LogContext.student(created.get("id"), login);
         log.info("Created student account login={} group={}", login, group == null ? "—" : group);
@@ -1391,6 +1395,10 @@ public class ApiController {
             throw bad("GROUP_NOT_FOUND", "Группа не найдена");
         String to = group(b.get("to"), from);
         int moved = db.update("update users set group_name=? where role='STUDENT' and group_name=?", to, from);
+        // The schedule follows the group (V56); a removed group leaves its slots, a slot left without groups goes.
+        if (to != null) db.update("update or ignore schedule_slot_groups set group_name=? where group_name=?", to, from);
+        db.update("delete from schedule_slot_groups where group_name=?", from);
+        db.update("delete from schedule_slots where not exists(select 1 from schedule_slot_groups g where g.slot_id=schedule_slots.id)");
         log.info("Group «{}» renamed to «{}» by admin {}: {} student(s)", from, to == null ? "—" : to, uid(r), moved);
         return obj("group", to, "students", moved);
     }
@@ -1943,7 +1951,7 @@ public class ApiController {
     }
 
     /**
-     * Hard mode permission: only students the teacher marks can switch it on; taking it away switches it off.
+     * Hard mode is open to every student who passed the course (V55); allowed=false forbids it to this student and switches it off.
      */
     @PatchMapping("/admin/students/{id}/hard-mode")
     public Map<String, Object> studentHardMode(@PathVariable long id, @RequestBody Map<String, Boolean> b, HttpServletRequest r) {
@@ -1968,7 +1976,7 @@ public class ApiController {
         if (on && remaining > 0)
             throw bad("HARD_MODE_NOT_READY", "Hard mode откроется, когда по каждой теме курса " + lang.title + " будет пройдена хотя бы одна итерация. Осталось тем: " + remaining + ".");
         if (db.update("update users set hard_mode_on=? where id=? and hard_mode_allowed=1", on ? 1 : 0, u) == 0)
-            throw bad("HARD_MODE_NOT_ALLOWED", "Hard mode включает преподаватель");
+            throw bad("HARD_MODE_NOT_ALLOWED", "Преподаватель закрыл тебе hard mode");
         log.info("Hard mode switched {} ({})", on ? "on" : "off", lang);
         // The switch never waits for a task being prepared (an LLM call takes minutes): that request checks the mode before
         // it assigns anything. Otherwise the current task of the other mode is taken out here, under the lesson lock.
@@ -2204,7 +2212,7 @@ public class ApiController {
     public Map<String, Object> lessonDetail(@PathVariable long id, @PathVariable long lessonId, HttpServletRequest r) {
         admin(r);
         var l = db.queryForMap("select id,coalesce(language_lesson_number,lesson_number) as number,language,started_at as startedAt,finished_at as finishedAt,finish_reason as finishReason from lessons where id=? and user_id=?", lessonId, id);
-        var tasks = db.queryForList("select t.id,t.title,t.statement,t.mode='HARD' as hard,t.mode=? as integrative,x.replaced_at is not null as replaced,(select k.title from topic_retakes rt join skills k on k.code=rt.skill_code where rt.id=x.retake_id and rt.kind=?) as retakeSkill,exists(select 1 from topic_retakes rt where rt.id=x.retake_id and rt.kind=?) as practice from tasks t join lesson_tasks x on x.task_id=t.id where x.lesson_id=?", AttestationBank.INTEGRATIVE.mode(), TopicRetakes.TOPIC, AttestationPractice.KIND, lessonId);
+        var tasks = db.queryForList("select t.id,t.title,t.statement,t.mode='HARD' as hard,t.mode=? as integrative,x.replaced_at is not null as replaced,x.replaced_at as replacedAt,(select k.title from skills k join task_target_skills ts on ts.skill_code=k.code where ts.task_id=t.id limit 1) as skillTitle,(select k.title from topic_retakes rt join skills k on k.code=rt.skill_code where rt.id=x.retake_id and rt.kind=?) as retakeSkill,exists(select 1 from topic_retakes rt where rt.id=x.retake_id and rt.kind=?) as practice from tasks t join lesson_tasks x on x.task_id=t.id where x.lesson_id=? order by x.rowid", AttestationBank.INTEGRATIVE.mode(), TopicRetakes.TOPIC, AttestationPractice.KIND, lessonId);
         for (var t : tasks) {
             t.put("integrative", ((Number) t.get("integrative")).intValue() == 1);
             t.put("practice", ((Number) t.get("practice")).intValue() == 1);
@@ -2215,13 +2223,30 @@ public class ApiController {
                 x.put("review", reviewJson == null ? null : jsonValue((String) reviewJson));
             }
             t.put("submissions", submissions);
+            if (t.get("skillTitle") instanceof String title) t.put("skillTitle", translations.text(title, "skill-title", List.of()));
         }
-        return Map.of("lesson", l, "chat", db.queryForList("select id,role,content,created_at as createdAt from chat_messages where lesson_id=? order by id", lessonId), "tasks", tasks);
+        var chat = db.queryForList("select id,role,content,created_at as createdAt,task_id as taskId from chat_messages where lesson_id=? order by id", lessonId);
+        LessonChatPlacement.place(tasks, chat);
+        return Map.of("lesson", l, "chat", chat, "tasks", tasks);
     }
 
-    private TutorContext tutorContext(Language lang, Map<String, Object> lesson, String currentEditorSource, String consoleOutput) {
+    /**
+     * The task of the lesson solved last, while no newer task waits: the one still on the student's screen before «Следующая задача».
+     */
+    private Long lastSolvedTask(Map<String, Object> lesson) {
+        var rows = db.queryForList("select lt.task_id from lesson_tasks lt join tasks t on t.id=lt.task_id where lt.lesson_id=? and lt.replaced_at is null and t.active=1 order by lt.rowid desc limit 1", Long.class, lesson.get("id"));
+        if (rows.isEmpty()) return null;
+        return count("select count(*) from submissions where lesson_id=? and task_id=? and passed=1", lesson.get("id"), rows.getFirst()) > 0 ? rows.getFirst() : null;
+    }
+
+    /**
+     * solvedTaskId: the student asks about a task already solved (see lastSolvedTask); otherwise the current unsolved task.
+     */
+    private TutorContext tutorContext(Language lang, Map<String, Object> lesson, Long solvedTaskId, String currentEditorSource, String consoleOutput) {
         long lessonId = ((Number) lesson.get("id")).longValue();
-        var taskRows = db.queryForList("select t.id,t.title,t.statement,ts.skill_code from lesson_tasks lt join tasks t on t.id=lt.task_id join task_target_skills ts on ts.task_id=t.id where lt.lesson_id=? and lt.replaced_at is null and t.active=1 and not exists(select 1 from submissions x where x.lesson_id=lt.lesson_id and x.task_id=lt.task_id and x.passed=1) order by lt.rowid desc limit 1", lessonId);
+        var taskRows = solvedTaskId != null
+                ? db.queryForList("select t.id,t.title,t.statement,ts.skill_code from tasks t join task_target_skills ts on ts.task_id=t.id where t.id=? limit 1", solvedTaskId)
+                : db.queryForList("select t.id,t.title,t.statement,ts.skill_code from lesson_tasks lt join tasks t on t.id=lt.task_id join task_target_skills ts on ts.task_id=t.id where lt.lesson_id=? and lt.replaced_at is null and t.active=1 and not exists(select 1 from submissions x where x.lesson_id=lt.lesson_id and x.task_id=lt.task_id and x.passed=1) order by lt.rowid desc limit 1", lessonId);
         String skillCode = null, skillTitle = null;
         Long taskId = null;
         String taskTitle = null, taskStatement = null, source = null, output = null, submissionConsole = null;

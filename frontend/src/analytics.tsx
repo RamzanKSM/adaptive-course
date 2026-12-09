@@ -34,7 +34,7 @@ export function LlmAnalytics({ request }: { request: Request }) {
   const [days, setDays] = useState(30)
   const [usage, setUsage] = useState<LlmUsage | null>(null)
   const [loading, setLoading] = useState(true)
-  const [group, setGroup] = useGroupFilter('rmzn-analytics-group', usage ? [...new Set(usage.byStudent.map(s => s.groupName).filter((g): g is string => !!g))] : null)
+  const [group, setGroup] = useGroupFilter(usage ? [...new Set(usage.byStudent.map(s => s.groupName).filter((g): g is string => !!g))] : null)
   useEffect(() => {
     let alive = true
     setLoading(true)

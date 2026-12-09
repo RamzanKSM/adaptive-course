@@ -261,3 +261,17 @@ The owner's idea: the group shares one editor and passes the right to write down
   history from them once, excluding re-take and practice tasks. At most one iteration of a topic completes per lesson;
   the schedule for later iterations still uses the lesson where the first iteration completed.
 - 2026-11-03 answers at the board by date (owner: «ответы у доски можно было смотреть по датам»): a period over the teacher's journal in «К доске», nothing else on the screen changes. Client-side, no new endpoint: the journal already returns every call with its date. Days are Moscow days. The student's «Оценки и план» has no such filter: the list is short and holds only their own answers. A period's table leaves out students with nothing finished in it; «Все вызовы» keeps cancelled and expired calls, as without a period.
+- 2026-12-08 the assistant after a solved task and the lesson's tasks as a compact list (owner: «доступ к помощнику после
+  задачи», «компактный список задач»). The chat stays open until «Следующая задача»: the student asks how the accepted
+  solution works; the assistant explains by the student's own code and offers no other solution; limits as before. The
+  teacher's lesson view lists tasks as rows (status, topic, attempts, questions) that open into attempts and the assistant
+  messages about the task in time order; messages store their task (`V54`), older ones are placed by time.
+- 2026-12-08 level titles 8–14 (owner approved the set): Архитектор, Наставник, Алгоритмист, Гуру кода, Легенда, Магистр,
+  Гранд-мастер; the first seven stay; from 14 on the title stays.
+- 2026-12-08 hard mode for everyone who passed the course (owner chose «а»): no permission needed, the student switches it
+  on himself once the course is passed; the teacher can forbid it to one student in the card (`V55` sets
+  `hard_mode_allowed=1` for all, 0 now means forbidden).
+- 2026-12-08 class schedule and one group choice (owner: «подгруппа — отдельная группа, вся группа — обе вместе;
+  расписание всегда одинаковое; подсказывать везде; на всех вкладках один выбор группы»). Weekly slots (`V56`) with one
+  or several groups; during a class (and 15 min before) the panel picks its groups once, the teacher's choice during the
+  class stands. «К доске» and «Эстафета» stay per group: with the whole group they switch between subgroups.

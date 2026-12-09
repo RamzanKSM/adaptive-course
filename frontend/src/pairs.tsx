@@ -4,7 +4,8 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react'
 import { api, post, remove } from './api'
 import { Icon, useToast } from './fx'
 import { parseDate } from './game'
-import { NO_GROUP, useGroupFilter } from './groups'
+import { useOneGroup } from './groups'
+import type { ScheduleSlot } from './schedule'
 import { dayNumber, dayString, plural, shortDay } from './session'
 import type { CourseLanguage, Id, Pair, PairCell, PairJournal, PairResult } from './types'
 import { WheelPanel } from './wheel'
@@ -62,9 +63,9 @@ function Segment<T extends string>({ label, value, options, onChange, disabled }
 export const groupCourse = (group: string) => api<{ language: CourseLanguage }>(`/admin/pairs/course?group=${encodeURIComponent(group)}`).then(v => v.language, () => null)
 
 /** Teacher: how the group worked during a pair (class period) — attendance, tasks, pace, activity; saved pairs and the journal. */
-export function PairWork({ request, groups }: { request: Request; groups: string[] | null }) {
-  const [stored, setGroup] = useGroupFilter('rmzn-pairs-group', groups)
-  const group = groups && stored && stored !== NO_GROUP && groups.includes(stored) ? stored : groups?.[0] ?? ''
+export function PairWork({ request, groups, current }: { request: Request; groups: string[] | null; current?: ScheduleSlot | null }) {
+  /** One group at a time: the teacher's choice in every tab, or one subgroup of a whole-group choice. */
+  const [group, setGroup, subgroups] = useOneGroup(groups)
   /** The course chosen for the group: pre-selected from the backend, then the teacher's choice. */
   const [course, setCourse] = useState<{ group: string; language: CourseLanguage } | null>(null)
   const language = course && course.group === group ? course.language : null
@@ -110,7 +111,14 @@ export function PairWork({ request, groups }: { request: Request; groups: string
     setCourseOf(c => ({ ...c, ...known }))
     return known
   }
-  function startForm() { setForm({ ...defaultWindow(), groups: [group], language: language ?? 'JAVA' }); setOpen(null); learnCourses([group]) }
+  /** The class of the schedule going on now fills in its day, time, groups and course; otherwise the last 90 minutes. */
+  function startForm() {
+    const today = moscow(Date.now()).date
+    const fromSchedule = current && current.groups.every(g => groups?.includes(g)) ? current : null
+    const formGroups = fromSchedule ? fromSchedule.groups : subgroups.length ? subgroups : [group]
+    setForm({ ...(fromSchedule ? { date: today, start: fromSchedule.start, end: fromSchedule.end } : defaultWindow()), groups: formGroups, language: fromSchedule?.language ?? language ?? 'JAVA' })
+    setOpen(null); learnCourses(formGroups)
+  }
   function toggleFormGroup(value: string) {
     if (!form) return
     const next = form.groups.includes(value) ? form.groups.filter(g => g !== value) : [...form.groups, value]
@@ -189,7 +197,7 @@ export function PairWork({ request, groups }: { request: Request; groups: string
         <span className="control-label">{uiText("Группа")}</span>
         {!groups ? <span className="muted small">{uiText("Загружаем…")}</span>
           : <div className="topic-filters group-filters" role="group" aria-label={uiText("Группа")}>{groups.map(g =>
-            <button key={g} type="button" className={g === group ? 'active' : ''} aria-pressed={g === group} onClick={() => chooseGroup(g)}>{g}</button>)}</div>}
+            <button key={g} type="button" className={g === group ? 'active' : subgroups.includes(g) ? 'member' : ''} aria-pressed={g === group} onClick={() => chooseGroup(g)}>{g}</button>)}</div>}
       </div>
       <div className="control-row">
         <button type="button" className="primary" disabled={!group || !!form} onClick={startForm}><Icon name="chart" size={16} /> {uiText("Посчитать пару")}</button>

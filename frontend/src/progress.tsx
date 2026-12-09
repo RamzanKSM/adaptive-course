@@ -6,7 +6,7 @@ import { Tile } from './analytics'
 import { ChartPoint, ChartSeries, LineChart, LineKey, SERIES_COLORS } from './charts'
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
-import { GroupFilter, groupCounts, inGroup, NO_GROUP, useGroupFilter } from './groups'
+import { GroupFilter, groupCounts, groupTitle, inGroup, NO_GROUP, useGroupFilter } from './groups'
 import { dayNumber, dayString, decimal, lagText, plural, SessionChart, sessionText, shortDay, signedLag, StatusChip, STATUS_ORDER, todayUtc, topics } from './session'
 import type { CourseLanguage, Id, ProgressFlag, ProgressReport, ProgressStudent } from './types'
 
@@ -124,7 +124,7 @@ export function ProgressAnalytics({ request, onOpenStudent, focus }: { request: 
   const [showOthers, setShowOthers] = useState(false)
   const [view, setView] = useState<View>({ metric: 'skills', scale: 'level', axis: 'dates', diagnostic: true })
   const [selectedId, setSelectedId] = useState<Id | null>(null)
-  const [group, setGroup] = useGroupFilter('rmzn-progress-group', report ? [...new Set(report.students.map(s => s.group).filter((g): g is string => !!g))] : null)
+  const [group, setGroup] = useGroupFilter(report ? [...new Set(report.students.map(s => s.group).filter((g): g is string => !!g))] : null)
   const toast = useToast()
   /** The student from `focus` and the courses already looked at for them. */
   const [pending, setPending] = useState<{ id: Id; tried: CourseLanguage[] } | null>(null)
@@ -157,7 +157,7 @@ export function ProgressAnalytics({ request, onOpenStudent, focus }: { request: 
     const tried = [...pending.tried, report.language]
     if (student && (!student.sessionCourse || tried.includes(student.sessionCourse))) {
       if (!student.member) setShowOthers(true)
-      setGroup(student.group ?? NO_GROUP); setSelectedId(student.id); setPending(null)
+      if (!inGroup(group, student.group)) setGroup(student.group ?? NO_GROUP); setSelectedId(student.id); setPending(null)
       return
     }
     const next = student?.sessionCourse ?? COURSES.map(c => c[0]).find(c => !tried.includes(c))
@@ -224,7 +224,7 @@ export function ProgressAnalytics({ request, onOpenStudent, focus }: { request: 
         : <>
           {comparison
             ? <ComparisonChart cohorts={scope.cohorts} ctx={ctx} view={view} onView={setView} />
-            : <GroupChart key={`${group}|${report.language}`} title={group === NO_GROUP ? uiText("Без группы") : group} students={scope.shown} ctx={ctx} view={view} onView={setView} />}
+            : <GroupChart key={`${group}|${report.language}`} title={group === NO_GROUP ? uiText("Без группы") : groupTitle(group)} students={scope.shown} ctx={ctx} view={view} onView={setView} />}
           {comparison && scope.cohorts.length > 0 && <>
             <CohortTable cohorts={scope.cohorts} ctx={ctx} diagnostic={view.diagnostic} rangeLabel={rangeLabel} />
             <BlockHeat cohorts={scope.cohorts} report={report} diagnostic={view.diagnostic} />

@@ -1,5 +1,5 @@
 import type { CourseLanguage, Progress, SkillProgress } from './types'
-import { currentLocale } from './locale'
+import { currentLocale, tr } from './locale'
 
 // SQLite CURRENT_TIMESTAMP values are UTC without a zone ("2026-10-01 05:00:00"); Safari cannot parse them as-is.
 export const parseDate = (value: string) => new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(value) ? `${value.replace(' ', 'T')}Z` : value)
@@ -14,7 +14,18 @@ const doneTasks = (completed: number) => ITERATION_TASKS.slice(0, Math.min(compl
 // A topic confirmed by the diagnostic earns a small XP bonus (shown separately), never task credit or iterations:
 // a strong diagnostic should not outrank someone who has actually solved tasks.
 export const XP = { task: 10, hardTask: 30, iteration: 20, mastery: 50, confirmed: 5 }
-const RANKS = ['Новичок', 'Исследователь', 'Практик', 'Кодер', 'Разработчик', 'Инженер', 'Мастер кода']
+/** Level titles (ru, fr, ar-SD); from the last one on the title stays. Levels 8–14 added with the owner on 2026-12-08. */
+const RANKS: [string, string, string][] = [
+  ['Новичок', 'Débutant', 'مبتدئ'], ['Исследователь', 'Explorateur', 'مستكشف'], ['Практик', 'Praticien', 'ممارس'], ['Кодер', 'Codeur', 'مبرمج'],
+  ['Разработчик', 'Développeur', 'مطوّر'], ['Инженер', 'Ingénieur', 'مهندس'], ['Мастер кода', 'Maître du code', 'أستاذ البرمجة'],
+  ['Архитектор', 'Architecte', 'معماري البرمجيات'], ['Наставник', 'Mentor', 'مرشد'], ['Алгоритмист', 'Algorithmicien', 'خبير الخوارزميات'],
+  ['Гуру кода', 'Gourou du code', 'حكيم الكود'], ['Легенда', 'Légende', 'أسطورة'], ['Магистр', 'Magister', 'عالِم البرمجة'], ['Гранд-мастер', 'Grand maître', 'الأستاذ الأكبر'],
+]
+/** The title of a level in the interface language. */
+export function rankTitle(level: number) {
+  const [ru, fr, ar] = RANKS[Math.max(0, Math.min(level - 1, RANKS.length - 1))]
+  return tr(currentLocale(), ru, fr, ar)
+}
 
 export const skillStarted = (s: SkillProgress) => s.completedIterations > 0 || s.iterationSuccesses > 0
 export const confirmedByDiagnostic = (s: SkillProgress) => !!s.confirmedByDiagnostic && !s.mastered
@@ -51,7 +62,7 @@ export function experience(progress: Progress) {
   // Each level needs 40 XP more than the previous one: 100, 140, 180…
   let level = 1, floor = 0, need = 100
   while (xp >= floor + need) { floor += need; level++; need += 40 }
-  return { xp, practiceXp, diagnosticXp, level, rank: RANKS[Math.min(level - 1, RANKS.length - 1)], into: xp - floor, need, solved, hard, iterations, mastered, confirmed, closed, topics: progress.skills.length }
+  return { xp, practiceXp, diagnosticXp, level, rank: rankTitle(level), into: xp - floor, need, solved, hard, iterations, mastered, confirmed, closed, topics: progress.skills.length }
 }
 
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
