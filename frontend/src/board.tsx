@@ -769,6 +769,11 @@ function MinutesInput({ value, onChange, legend }: { value: string; onChange: (v
  */
 function AttestationNote({ pace, pool, loaded }: { pace: BoardPacePlan | null; pool: BoardAttestationPool | null; loaded: boolean }) {
   if (!loaded) return null
+  if (pool?.variant === 'zachet') return <p className="board-kinds-note board-range-note">
+    {tr(currentLocale(), "Зачёт: одна сквозная задача «Напиши код» по всем темам курса, план группы не важен.", "Examen final : un exercice « Écris le code » sur toutes les notions du cours, quel que soit le plan du groupe.", "الامتحان النهائي: تمرين واحد «اكتب الكود» على كل مواضيع الكورس، بغض النظر عن خطة المجموعة.")}
+    {' '}{uiText("Задач аттестации в курсе")}: <b className="tabular">{pool.tasks}</b>.
+    {!pool.tasks && <b className="board-attest-warn"> {uiText("Нет задач аттестации на этот план — вызвать не получится.")}</b>}
+  </p>
   const topics = pool?.planTopics ?? pace?.topics, last = pool?.planTopics != null ? pool.planLastTopic : pace?.lastTopic
   const when = pool?.planDate ? tr(currentLocale(), `на ${shortDay(dayNumber(pool.planDate))}`, `au ${shortDay(dayNumber(pool.planDate))}`, `في ${shortDay(dayNumber(pool.planDate))}`) : tr(currentLocale(), "на сегодня", "pour aujourd’hui", "لليوم")
   return <p className="board-kinds-note board-range-note">
@@ -779,11 +784,17 @@ function AttestationNote({ pace, pool, loaded }: { pace: BoardPacePlan | null; p
   </p>
 }
 
-/** «План на дату»: the day whose plan line attestations cover, for every group; empty — the day of each attestation. */
-function PlanDateInput({ value, onSave }: { value: string | null; onSave: (value: string | null) => void }) {
-  return <label className="board-minutes board-plan-date">{uiText("План на дату")}
-    <input type="date" value={value ?? ''} onChange={e => onSave(e.target.value || null)} />
-    <small className="muted">{value ? uiText("для всех групп") : uiText("пусто — план на день аттестации")}</small>
+/**
+ * Which attestation is held (owner, 2026-12-13: a choice of the few attestations instead of a plan date), for every group:
+ * a dated one takes its tasks for the group's plan on that day, «Зачёт» — all topics; empty — by the plan of the day.
+ */
+function AttestationVariantSelect({ value, variants, onSave }: { value: string | null; variants: { id: string; title: string }[]; onSave: (value: string | null) => void }) {
+  return <label className="board-minutes board-plan-date">{tr(currentLocale(), "Какая аттестация", "Quelle évaluation", "أي امتحان")}
+    <select value={value ?? ''} onChange={e => onSave(e.target.value || null)}>
+      <option value="">{tr(currentLocale(), "по плану на день аттестации", "selon le plan du jour", "حسب خطة يوم الامتحان")}</option>
+      {variants.map(v => <option key={v.id} value={v.id}>{v.id === 'zachet' ? tr(currentLocale(), "Зачёт — все темы", "Examen final — toutes les notions", "الامتحان النهائي — كل المواضيع") : tr(currentLocale(), `Аттестация ${v.title}`, `Évaluation du ${v.title}`, `امتحان ${v.title}`)}</option>)}
+    </select>
+    <small className="muted">{uiText("для всех групп")}</small>
   </label>
 }
 
@@ -1024,9 +1035,9 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
       text: failed.length ? tr(currentLocale(), `Не удалось: ${failed.length} — причина под кнопкой`, `Échecs : ${failed.length} — motif sous le bouton`, `تعذر: ${failed.length} — السبب تحت الزر`) : tr(currentLocale(), "Пусть каждый нажмёт «Начать аттестацию» в своём аккаунте", "Chaque étudiant doit lancer l’évaluation depuis son compte.", "كل طالب يبدأ الامتحان من حسابه.") })
   }
   const pick = (id: Id) => setPicked(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next })
-  /** «План на дату» of attestations (a board setting for every group); the overview reloads with the new plan. */
-  async function savePlanDate(value: string | null) {
-    const saved = await request(() => api<BoardSettings>('/admin/board/settings', { method: 'PUT', body: JSON.stringify({ attestationPlanDate: value }) }))
+  /** Which attestation is held (a board setting for every group); the overview reloads with its tasks. */
+  async function saveVariant(value: string | null) {
+    const saved = await request(() => api<BoardSettings>('/admin/board/settings', { method: 'PUT', body: JSON.stringify({ attestationVariant: value }) }))
     if (saved) setReload(n => n + 1)
   }
   const editCall = useCallback<EditCall>(async (test, change) => {
@@ -1090,7 +1101,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
         <div className="board-setup-head"><h2 className="card-title">{t('Задание для ответа', 'Exercice au tableau', 'تمرين السبورة')}</h2><FormatSwitch format={format} onChange={setFormat} /></div>
         {attest ? <>
           <MinutesInput legend={uiText("Аттестация")} value={minutesValue} onChange={setMinutes} />
-          {overview && <PlanDateInput value={overview.settings?.attestationPlanDate ?? null} onSave={savePlanDate} />}
+          {overview && <AttestationVariantSelect value={overview.settings?.attestationVariant ?? null} variants={overview.settings?.attestationVariants ?? []} onSave={saveVariant} />}
           <AttestationNote pace={pace} pool={overview?.attestation ?? null} loaded={!!overview} />
         </> : <>
           <fieldset className="board-source"><legend>{t('Подбор задания', 'Sélection de l’exercice', 'اختيار التمرين')}</legend>

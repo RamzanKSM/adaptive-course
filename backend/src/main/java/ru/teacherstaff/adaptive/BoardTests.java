@@ -66,7 +66,8 @@ class BoardTests implements DisposableBean {
     /**
      * app_settings: the day whose plan line an attestation covers (owner, 2026-10-27: «темп на пн 26.10» for every group); absent — the day of the attestation.
      */
-    static final String ATTESTATION_PLAN_KEY = "attestation_plan_date";
+    /** The attestation the teacher holds (AttestationVariants id); the earlier setting of a plan date counts when it names a variant. */
+    static final String ATTESTATION_VARIANT_KEY = "attestation_variant", ATTESTATION_PLAN_KEY = "attestation_plan_date";
     /**
      * board_tests.format: TEST — the items the teacher chose; ATTESTATION (owner, 2026-10-27) — one integrative «Напиши код»
      * task of the attestation pool over the group's plan, usually several students at once at their own computers, with
@@ -634,24 +635,30 @@ class BoardTests implements DisposableBean {
      * GET /api/admin/board/settings.
      */
     Map<String, Object> settings() {
-        var day = attestationPlanDate();
-        return obj("studentStart", studentStart(), "attestationPlanDate", day == null ? null : day.toString(), "practiceAttestationDurationMinutes",
+        var variant = attestationVariant();
+        return obj("studentStart", studentStart(), "attestationVariant", variant == null ? null : variant.id(), "attestationVariants",
+                   AttestationVariants.ALL.stream().map(v -> obj("id", v.id(), "title", v.title())).toList(), "practiceAttestationDurationMinutes",
                    AttestationPractice.minutes(db));
     }
 
     /**
-     * The day of the plan line attestations cover; null — the day of each attestation.
+     * The attestation the teacher holds (owner, 2026-12-13: a choice of the few attestations instead of a plan date); null —
+     * none chosen: the task by the plan of the attestation's own day, «Зачёт» excluded.
      */
-    LocalDate attestationPlanDate() {
-        return db.queryForList("select value from app_settings where key=?", String.class, ATTESTATION_PLAN_KEY).stream().findFirst().map(LocalDate::parse).orElse(null);
+    AttestationVariants.Variant attestationVariant() {
+        for (String key : List.of(ATTESTATION_VARIANT_KEY, ATTESTATION_PLAN_KEY)) {
+            var rows = db.queryForList("select value from app_settings where key=?", String.class, key);
+            if (!rows.isEmpty()) return AttestationVariants.get(rows.getFirst());
+        }
+        return null;
     }
 
     /**
-     * PUT /api/admin/board/settings {studentStart?: boolean, attestationPlanDate?: "YYYY-MM-DD" | null, practiceAttestationDurationMinutes?: positive integer}: only the fields
+     * PUT /api/admin/board/settings {studentStart?: boolean, attestationVariant?: id of AttestationVariants | null, practiceAttestationDurationMinutes?: positive integer}: only the fields
      * present (at least one).
      */
     Map<String, Object> saveSettings(long admin, Map<String, Object> body) {
-        if (body == null || !body.containsKey("studentStart") && !body.containsKey("attestationPlanDate") && !body.containsKey("practiceAttestationDurationMinutes"))
+        if (body == null || !body.containsKey("studentStart") && !body.containsKey("attestationVariant") && !body.containsKey("practiceAttestationDurationMinutes"))
             throw new ApiError("INVALID_SETTINGS", "Укажите хотя бы одну настройку");
         if (body.containsKey("practiceAttestationDurationMinutes")) {
             Object value = body.get("practiceAttestationDurationMinutes");
@@ -664,18 +671,16 @@ class BoardTests implements DisposableBean {
             db.update("insert into app_settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value", STUDENT_START_KEY, on.toString());
             log.info("Board settings changed by admin {}: students start from their own account {}", admin, on);
         }
-        if (body.containsKey("attestationPlanDate")) {
-            Object value = body.get("attestationPlanDate");
-            LocalDate day;
-            try {
-                day = value == null || value.toString().isBlank() ? null : LocalDate.parse(value.toString().strip());
-            } catch (Exception e) {
-                throw new ApiError("INVALID_SETTINGS", "attestationPlanDate — дата ГГГГ-ММ-ДД или null");
-            }
-            if (day == null) db.update("delete from app_settings where key=?", ATTESTATION_PLAN_KEY);
+        if (body.containsKey("attestationVariant")) {
+            Object value = body.get("attestationVariant");
+            var variant = value instanceof String id ? AttestationVariants.get(id) : null;
+            if (value != null && variant == null)
+                throw new ApiError("INVALID_SETTINGS", "attestationVariant — одна из аттестаций курса или null");
+            db.update("delete from app_settings where key=?", ATTESTATION_PLAN_KEY);
+            if (variant == null) db.update("delete from app_settings where key=?", ATTESTATION_VARIANT_KEY);
             else
-                db.update("insert into app_settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value", ATTESTATION_PLAN_KEY, day.toString());
-            log.info("Board settings changed by admin {}: attestations cover the plan of {}", admin, day == null ? "their own day" : day);
+                db.update("insert into app_settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value", ATTESTATION_VARIANT_KEY, variant.id());
+            log.info("Board settings changed by admin {}: attestation {}", admin, variant == null ? "by the plan of its day" : variant.title());
         }
         if (body.containsKey("practiceAttestationDurationMinutes"))
             db.update("insert into app_settings(key,value) values(?,?) on conflict(key) do update set value=excluded.value", AttestationPractice.MINUTES_KEY, body.get("practiceAttestationDurationMinutes").toString());
@@ -1049,11 +1054,13 @@ class BoardTests implements DisposableBean {
     }
 
     /**
-     * The plan an attestation covers: the group's plan line on the day of the setting (attestationPlanDate), else on its own day.
+     * The plan an attestation covers: the group's plan line on the day of the chosen attestation (attestationVariant), on its
+     * own day when none is chosen; «Зачёт» covers the whole course (null, as without a plan).
      */
     private PacePlan attestationPlan(String group, Language lang, Instant now) {
-        var day = attestationPlanDate();
-        return pacePlan(group, lang, day == null ? ProgressAnalytics.day(now) : day);
+        var variant = attestationVariant();
+        if (variant != null && variant.day() == null) return null;
+        return pacePlan(group, lang, variant == null ? ProgressAnalytics.day(now) : variant.day());
     }
 
     /**
@@ -1067,24 +1074,36 @@ class BoardTests implements DisposableBean {
     // ---------------------------------------------------------------- checks and assessment
 
     /**
-     * The pool tasks that fit the group's plan (attestationPlan: of the set day or of today): the task's topic within the
-     * plan (K topics; without a plan the whole course), never one of exclude.
+     * The pool tasks an attestation may give, never one of exclude. With a chosen attestation (attestationVariant): its own
+     * tasks, and with a group plan only its highest level within the plan on the attestation's day (its lowest when the plan
+     * is below them all; «Зачёт» has one level); without a plan every level. Without a choice: the tasks whose topic is within
+     * the plan of today (K topics; without a plan the whole course), «Зачёт» excluded.
      */
     private List<Option> attestationOptions(Language lang, String group, Instant now, Set<Long> exclude) {
         var course = db.queryForList("select code from skills where language=? order by block_no,sort_order,code", String.class, lang.name());
+        var variant = attestationVariant();
         var plan = attestationPlan(group, lang, now);
         int k = plan == null ? course.size() : plan.topics().size();
         var options = new ArrayList<Option>();
         db.query("select t.id,ts.skill_code,t.title,t.statement,t.starter_code,t.reference_code,t.external_key from tasks t join task_target_skills ts on ts.task_id=t.id where t.language=? and t.active=1 and t.mode=?",
                  (RowCallbackHandler) rs -> {
                      int at = course.indexOf(rs.getString(2));
-                     if (at >= 0 && at < k && !exclude.contains(rs.getLong(1)))
+                     String of = AttestationVariants.of(rs.getString(7));
+                     boolean fits = variant == null ? at < k && !AttestationVariants.ZACHET.equals(of) : variant.id().equals(of);
+                     if (at >= 0 && fits && !exclude.contains(rs.getLong(1)))
                          options.add(new Option(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), at + 1));
                  }, lang.name(), AttestationBank.ATTESTATION.mode());
-        return options;
+        if (variant == null || plan == null) return options;
+        var levels = new TreeSet<Integer>();
+        options.forEach(o -> levels.add(o.covers()));
+        Integer level = levels.isEmpty() ? null : levels.floor(k) != null ? levels.floor(k) : levels.first();
+        return options.stream().filter(o -> Objects.equals(o.covers(), level)).toList();
     }
 
     private ApiError noAttestationTask(Language lang, String group, Instant now, boolean other) {
+        var variant = attestationVariant();
+        if (variant != null)
+            return new ApiError("NO_ATTESTATION_TASK", (other ? "Других задач аттестации «" : "Нет задач аттестации «") + variant.title() + "» для курса " + lang.title);
         var plan = attestationPlan(group, lang, now);
         String scope = plan == null ? "этого курса" : "темы плана (" + plan.topics().size() + " " + topicsWord(plan.topics().size()) + (plan.topics().isEmpty() ? "" : ", до «" + titleOf(plan.topics().getLast()) + "»") + ")";
         return new ApiError("NO_ATTESTATION_TASK", other ? "Других задач аттестации на " + scope + " нет" : "Нет задачи аттестации на " + scope + " — нужны новые задачи");
@@ -1583,9 +1602,10 @@ class BoardTests implements DisposableBean {
                                              "start", plan.start().toString(), "session", plan.session().toString());
         int attestationPool = count("select count(*) from tasks where language=? and active=1 and mode=?", lang.name(), AttestationBank.ATTESTATION.mode());
         var aPlan = attestationPlan(name, lang, now);
-        var planDay = attestationPlanDate();
+        var variant = attestationVariant();
         var attestation = obj("tasks", attestationOptions(lang, name, now, Set.of()).size(), "total", attestationPool, "minutes", ATTESTATION_MINUTES,
-                              "planDate", planDay == null ? null : planDay.toString(), "planTopics", aPlan == null ? null : aPlan.topics().size(),
+                              "variant", variant == null ? null : variant.id(), "variantTitle", variant == null ? null : variant.title(),
+                              "planDate", variant == null || variant.day() == null ? null : variant.day().toString(), "planTopics", aPlan == null ? null : aPlan.topics().size(),
                               "planLastTopic", aPlan == null || aPlan.topics().isEmpty() ? null : titleOf(aPlan.topics().getLast()));
         return obj("group", name, "language", lang.name(), "members", view, "suggested", suggestion, "active", active, "pace", pace, "settings", settings(), "attestation", attestation);
     }

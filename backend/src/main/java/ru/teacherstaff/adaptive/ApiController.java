@@ -565,10 +565,11 @@ public class ApiController {
             if (body != null && body.containsKey("date")) {
                 Object value = body.get("date");
                 try {
-                    if (!(value instanceof String text) || !LocalDate.parse(text).toString().equals(text)) throw new IllegalArgumentException();
+                    // a date YYYY-MM-DD or «zachet» (AttestationVariants); whether this language has practice tasks for it, choose checks
+                    if (!(value instanceof String text) || !AttestationVariants.ZACHET.equals(text) && !LocalDate.parse(text).toString().equals(text)) throw new IllegalArgumentException();
                     date = (String) value;
                 } catch (RuntimeException e) {
-                    throw bad("INVALID_PRACTICE_DATE", "Укажите дату в формате ГГГГ-ММ-ДД");
+                    throw bad("INVALID_PRACTICE_DATE", "Укажите дату в формате ГГГГ-ММ-ДД или zachet");
                 }
             }
             var task = practices.choose(u, lessonId, lang, date);

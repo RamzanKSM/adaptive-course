@@ -223,8 +223,8 @@ export interface RelayView {
 }
 /** A board station (a tab of the classroom PC that shows only the calls and the tests while it is open). token — only in the answer to its creation. */
 export interface BoardStation { id: Id; name: string; createdAt: string; lastSeenAt: string | null; token?: string }
-/** attestationPlanDate — the day whose plan line attestations cover (null: the day of each attestation). */
-export interface BoardSettings { studentStart: boolean; attestationPlanDate?: string | null; practiceAttestationDurationMinutes: number }
+/** attestationVariant — the attestation the teacher holds (an id of attestationVariants: a date or «zachet»), null — by the plan of the attestation's day. */
+export interface BoardSettings { studentStart: boolean; attestationVariant?: string | null; attestationVariants?: { id: string; title: string }[]; practiceAttestationDurationMinutes: number }
 /** The student's own board grades in «Оценки и план»: Moscow date, the teacher's final grade and comment. */
 /** One item of the report a student sees for a graded test (when the teacher shows it): never the reference or the scores. */
 export interface BoardReportItem {
@@ -255,9 +255,10 @@ export type BoardSource = 'RANGE' | 'LEVEL' | 'PACE'
 export interface BoardPacePlan { topics: number; total: number; lastTopic: string | null; start: string; session: string }
 /**
  * The attestation pool: tasks — fitting the plan (the whole course without a plan), total — the course's pool, minutes —
- * the default time; planDate — the set day of the plan (null: the day of the attestation), planTopics/planLastTopic — that plan.
+ * the default time; variant/variantTitle — the chosen attestation (null: none, by the plan of the day), planDate — the day of its
+ * plan (null: the day of the attestation, or «Зачёт» over the whole course), planTopics/planLastTopic — that plan.
  */
-export interface BoardAttestationPool { tasks: number; total: number; minutes: number; planDate?: string | null; planTopics?: number | null; planLastTopic?: string | null }
+export interface BoardAttestationPool { tasks: number; total: number; minutes: number; variant?: string | null; variantTitle?: string | null; planDate?: string | null; planTopics?: number | null; planLastTopic?: string | null }
 export interface BoardOverview { group: string; language: CourseLanguage; members: BoardMember[]; suggested: Id | null; active: BoardTestSummary[]; pace?: BoardPacePlan | null; settings?: BoardSettings; attestation?: BoardAttestationPool | null }
 /** An item with full data: parsons — before/after, lines, solution (ids in the reference order), extraLineId, reference;
  *  fix — program (the buggy one), bugDescription, reference; code — statement and starter. */

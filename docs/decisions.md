@@ -275,3 +275,10 @@ The owner's idea: the group shares one editor and passes the right to write down
   расписание всегда одинаковое; подсказывать везде; на всех вкладках один выбор группы»). Weekly slots (`V56`) with one
   or several groups; during a class (and 15 min before) the panel picks its groups once, the teacher's choice during the
   class stands. «К доске» and «Эстафета» stay per group: with the whole group they switch between subgroups.
+- 2026-12-13 attestation variants and the зачёт (owner: «Задачи на 14 декабрь не должны быть слабее, чем на 1 … нужно
+  сделать отдельный вариант аттестации, зачет на все темы … выбирать, какую аттестацию проводить … из предложенного
+  выбора дат. По 10 задач одновременно хватит, … по 2 задачи для пробного зачета»). The 14.12 pool was rewritten on
+  topics 1–40 (Java) / 1–47 (Python) so it is not weaker than 01.12. A зачёт pool over the whole course: 10 tasks per
+  language (`java-zach44-*`, `py-zach52-*`), 2 practice tasks each. The teacher picks the attestation from a list
+  (26.10, 16.11, 01.12, 14.12, «Зачёт — все темы») instead of a plan date; students pick the same variants in the
+  practice dialog. The 16.11 variant date is an assumption (the commit date of that pool).

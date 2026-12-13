@@ -1302,6 +1302,12 @@ function PracticePlate({ practice, endsAt, timeUp, solvedAt, busy, onFinish }: {
 }
 
 /** Before the start: what the practice is; Esc or a click outside cancels. */
+/** A practice variant in the list: «Зачёт» or its date («14 декабря 2026 г.»). */
+function practiceVariantTitle(id: string) {
+  return id === 'zachet' ? tr(currentLocale(), "Зачёт — все темы", "Examen final — toutes les notions", "الامتحان النهائي — كل المواضيع")
+    : new Date(`${id}T12:00:00`).toLocaleDateString(currentLocale(), { day: "numeric", month: "long", year: "numeric" })
+}
+
 function PracticeDialog({ info, dates, busy, onStart, onCancel }: { info: AttestationPractice; dates: string[]; busy: boolean; onStart: (date: string) => void; onCancel: () => void }) {
   const [date, setDate] = useState(info.available ? '' : dates[0] ?? '')
   const startRef = useRef<HTMLButtonElement>(null)
@@ -1316,8 +1322,8 @@ function PracticeDialog({ info, dates, busy, onStart, onCancel }: { info: Attest
       <span className="board-call-icon"><Icon name="award" size={30} /></span>
       <p className="eyebrow">{uiText("Без оценки")}</p>
       <h2 id="practice-dialog-title" className="display small">{uiText("Тренировочная аттестация")}</h2>
-      <p>{uiText("Одна задача как на аттестации:")} {date ? tr(currentLocale(), "вариант на выбранную дату", "version pour la date choisie", "نسخة التاريخ المختار") : <>{practiceTopics(info)} {uiText("(до «")}{info.levelTitle}»)</>}. {minutesText(info.minutes)}{uiText(", помощник закрыт до конца времени. Оценки нет, на прогресс не влияет — можно бросить в любой момент.")}</p>
-      {dates.length > 0 && <label className="practice-date"><span>{tr(currentLocale(), "Вариант аттестации", "Version de l’évaluation", "نسخة الامتحان")}</span><select value={date} disabled={busy} onChange={e => setDate(e.target.value)}>{info.available && <option value="">{tr(currentLocale(), "По пройденным темам", "Selon les notions étudiées", "حسب المواضيع المدروسة")}</option>}{dates.map(d => <option key={d} value={d}>{new Date(`${d}T12:00:00`).toLocaleDateString(currentLocale(), { day: "numeric", month: "long", year: "numeric" })}</option>)}</select></label>}
+      <p>{uiText("Одна задача как на аттестации:")} {date === 'zachet' ? tr(currentLocale(), "зачёт по всем темам курса", "examen final sur toutes les notions du cours", "الامتحان النهائي على كل مواضيع الكورس") : date ? tr(currentLocale(), "вариант на выбранную дату", "version pour la date choisie", "نسخة التاريخ المختار") : <>{practiceTopics(info)} {uiText("(до «")}{info.levelTitle}»)</>}. {minutesText(info.minutes)}{uiText(", помощник закрыт до конца времени. Оценки нет, на прогресс не влияет — можно бросить в любой момент.")}</p>
+      {dates.length > 0 && <label className="practice-date"><span>{tr(currentLocale(), "Вариант аттестации", "Version de l’évaluation", "نسخة الامتحان")}</span><select value={date} disabled={busy} onChange={e => setDate(e.target.value)}>{info.available && <option value="">{tr(currentLocale(), "По пройденным темам", "Selon les notions étudiées", "حسب المواضيع المدروسة")}</option>}{dates.map(d => <option key={d} value={d}>{practiceVariantTitle(d)}</option>)}</select></label>}
       <div className="board-confirm-actions">
         <button type="button" className="ghost big" disabled={busy} onClick={onCancel}>{uiText("Отмена")}</button>
         <button type="button" ref={startRef} className="primary big" disabled={busy} onClick={() => onStart(date)}>{busy ? <><Spinner /> {uiText("Начинаем…")}</> : <>{uiText("Начать")} <Icon name="arrow" /></>}</button>

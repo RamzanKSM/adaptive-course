@@ -1,88 +1,125 @@
-"""Пробная аттестация Python: выбор коллекции."""
-from build import OutputTask
+"""Тренировочная аттестация Python K47 (вариант 14 декабря): задачи размера и вида настоящей — темы 1–47."""
+from attestation.python_k47 import task, SUPER
 
-S1 = '''authors = {}
-for book, author in catalog:
-    authors[book] = author
-borrowed = set()
-for book in requests:
-    if book not in authors:
-        print(book, "unknown")
-    elif book in borrowed:
-        print(book, "busy")
+TASKS = []
+
+# ───────── Велопарковка: атрибут класса, наследник, словарь стоек, множество ─────────
+S1 = '''class Rack:
+    capacity = 3
+
+    def __init__(self, name):
+        self.name = name
+        self.bikes = []
+
+    def park(self, bike):
+        if len(self.bikes) >= self.capacity:
+            return False
+        self.bikes.append(bike)
+        return True
+
+
+class BigRack(Rack):
+    capacity = 5
+
+    def park(self, bike):
+        if bike in self.bikes:
+            return False
+        return super().park(bike)
+
+
+racks = {}
+for name, big in places:
+    if big:
+        racks[name] = BigRack(name)
     else:
-        borrowed.add(book)
-        print(book, authors[book])
-print("Borrowed:", len(borrowed))
+        racks[name] = Rack(name)
+refused = set()
+for bike, name in arrivals:
+    if racks[name].park(bike):
+        print(f"{bike} at {name}")
+    else:
+        refused.add(bike)
+        print(f"{bike} refused at {name}")
+for name in racks:
+    print(f"{name}: {len(racks[name].bikes)}/{racks[name].capacity}")
+print(f"Refused bikes: {len(refused)}")
 '''
-S2 = '''totals = {}
-order = []
-for day, amount in sales:
-    if day not in totals:
-        totals[day] = 0
-        order.append(day)
-    totals[day] += amount
-for day in order:
-    print(day, totals[day])
-if len(order) == 0:
-    print("No sales")
-else:
-    smallest = order[0]
-    for day in order:
-        if totals[day] < totals[smallest]:
-            smallest = day
-    print("Minimum:", smallest)
+TASKS.append(task(
+    "py-practice47-bike-racks", "Велопарковка",
+    ["places", "arrivals"],
+    {"places": '[("Gate", False), ("Mall", True)]',
+     "arrivals": '[("b1", "Gate"), ("b2", "Gate"), ("b3", "Gate"), ("b4", "Gate"), ("b5", "Mall"), ("b5", "Mall"), ("b4", "Gate")]'},
+    [{"places": '[("Park", True)]', "arrivals": "[]"}, {"places": '[("A", False)]', "arrivals": '[("x", "A"), ("x", "A")]'},
+     {"places": '[("B", True)]', "arrivals": '[("p", "B"), ("q", "B"), ("r", "B"), ("s", "B"), ("t", "B"), ("u", "B")]'}],
+    "У стоек велопарковки `places` — кортежи `(название, большая ли стойка)`, названия не повторяются. В `arrivals` — велосипеды по порядку, "
+    "кортежи `(велосипед, стойка)`; стойка всегда из `places`.",
+    ["Создай класс `Rack` с атрибутом класса `capacity = 3`. Объект хранит название и список велосипедов. Метод `park(bike)` возвращает `False`, "
+     "если мест нет, иначе ставит велосипед и возвращает `True`.",
+     "Создай наследника `BigRack` с атрибутом класса `capacity = 5`; его `park` не ставит велосипед, который уже стоит на этой стойке, а в остальном "
+     "вызывает родительский метод через `super()`.",
+     "Собери словарь `название → стойка` нужного класса. Для каждого велосипеда выведи `<велосипед> at <стойка>` или `<велосипед> refused at <стойка>`, "
+     "отказы запоминай во множестве.",
+     "Выведи стойки в порядке `places` строками `<название>: <занято>/<мест>`, затем `Refused bikes: ` и число разных велосипедов с отказом."],
+    "`self.capacity` найдёт атрибут класса той стойки, которая создана.",
+    S1,
+    [("большая стойка вмещает 3", S1.replace("class BigRack(Rack):\n    capacity = 5\n", "class BigRack(Rack):\n")),
+     ("отказы считаются с повторами", S1.replace("refused = set()", "refused = []").replace("refused.add(bike)", "refused.append(bike)"))],
+    [SUPER, ("classattr:Rack:capacity", "Запиши capacity непосредственно в теле класса Rack."), ("collection:dict", "Храни стойки в словаре."),
+     ("collection:set", "Велосипеды с отказом собери во множество.")],
+))
+
+# ───────── Посылки в пункте выдачи: property срока, наследник, словарь по клиентам ─────────
+S2 = '''class Parcel:
+    def __init__(self, owner, days):
+        self.owner = owner
+        self.days = days
+
+    @property
+    def overdue(self):
+        return self.days > self.limit()
+
+    def limit(self):
+        return 7
+
+
+class PremiumParcel(Parcel):
+    def limit(self):
+        return super().limit() * 2
+
+
+by_owner = {}
+for owner, days, premium in parcels:
+    if premium:
+        parcel = PremiumParcel(owner, days)
+    else:
+        parcel = Parcel(owner, days)
+    if owner not in by_owner:
+        by_owner[owner] = []
+    by_owner[owner].append(parcel)
+returned = 0
+for owner in by_owner:
+    late = 0
+    for parcel in by_owner[owner]:
+        if parcel.overdue:
+            late += 1
+    returned += late
+    print(f"{owner}: {len(by_owner[owner])} parcels, {late} overdue")
+print(f"To return: {returned}")
 '''
-
-TASKS = [
-    OutputTask(skill="PY_COLLECTION_SELECTION", difficulty=3, slug="py-practice47-library-loans", title="Выдача книг",
-        given=["catalog", "requests"], variants=[{"catalog": '[("B1", "Austen"), ("B2", "Verne")]', "requests": '["B2", "B1", "B2", "B3"]'}],
-        hidden=[{"catalog": '[]', "requests": '["B1"]'}, {"catalog": '[("A", "Kim"), ("B", "Kim")]', "requests": '["A", "B", "A"]'}, {"catalog": '[("Q", "Lee")]', "requests": '[]'}],
-        intro="Каталог `catalog = {catalog}` содержит пары уникального кода книги и имени автора. В `requests = {requests}` — запросы на выдачу, книги не возвращают.",
-        steps=["Собери словарь авторов по коду, а для уже выданных книг используй множество кодов.",
-               "Для каждого запроса по порядку выведи через пробел код и `unknown`, если книги нет в каталоге; код и `busy`, если её уже выдали; иначе код и автора, после чего отметь книгу выданной.",
-               "В конце выведи `Borrowed: <count>` — число выданных книг."],
-        hint="Автор ищется по ключу словаря, а наличие кода среди выданных проверяется во множестве.", solution=S1,
-        wrong=[("не отмечает выдачу", S1.replace('        borrowed.add(book)', '        borrowed.add(author)'.replace('author', 'authors[book]'))),
-               ("считает все запросы вместо выданных книг", S1.replace('len(borrowed)', 'len(requests)'))]),
-    OutputTask(skill="PY_COLLECTION_SELECTION", difficulty=3, slug="py-practice47-daily-sales", title="Выручка по дням",
-        given=["sales"], variants=[{"sales": '[("Fri", 7), ("Mon", 3), ("Fri", 2), ("Mon", 6)]'}],
-        hidden=[{"sales": '[]'}, {"sales": '[("B", 10), ("A", 3), ("B", 1)]'}, {"sales": '[("Mon", 0), ("Tue", 0)]'}],
-        intro="Продажи `sales = {sales}` — пары названия дня и целой неотрицательной суммы. День может встречаться несколько раз; записи идут по времени.",
-        steps=["Сложи суммы каждого дня в словаре. В списке сохрани дни в порядке первого появления.",
-               "Выведи каждый день и его сумму через пробел в этом порядке. Затем выведи `Minimum: <day>` — день с наименьшей суммой; при равенстве выбери встретившийся раньше.",
-               "Если записей нет, выведи только `No sales`."],
-        hint="При первом появлении дня добавь его в список и заведи нулевую сумму в словаре.", solution=S2,
-        wrong=[("перезаписывает сумму дня", S2.replace('totals[day] += amount', 'totals[day] = amount')),
-               ("при равенстве выбирает последний день", S2.replace('totals[day] < totals[smallest]', 'totals[day] <= totals[smallest]'))]),
-]
-
-COLLECTIONS = [("dict", "set"), ("dict", "list")]
-MUTANTS = [
-    S1.replace('borrowed = set()', 'borrowed = []').replace('borrowed.add(book)', 'borrowed.append(book)'),
-    '''order = []
-totals = []
-for day, amount in sales:
-    if day not in order:
-        order.append(day)
-        totals.append(0)
-    totals[order.index(day)] += amount
-for i in range(len(order)):
-    print(order[i], totals[i])
-if len(order) == 0:
-    print("No sales")
-else:
-    smallest = 0
-    for i in range(len(order)):
-        if totals[i] < totals[smallest]:
-            smallest = i
-    print("Minimum:", order[smallest])
-''',
-]
-for task, kinds, mutant in zip(TASKS, COLLECTIONS, MUTANTS):
-    task.steps.append("Для требуемых коллекций используй литералы или конструкторы " +
-                      ", ".join(kind + "()" for kind in kinds) +
-                      ": сохрани каждую в отдельную переменную и используй в решении. "
-                      "Вложенный список можно сохранить непосредственно по ключу словаря.")
-    task.must_use.extend((f"collection:{kind}", f"Создай и используй коллекцию {kind} для работы с данными задачи.") for kind in kinds)
-    task.wrong.append(("получает ответ без требуемой коллекции", mutant))
+TASKS.append(task(
+    "py-practice47-pickup", "Пункт выдачи посылок",
+    ["parcels"],
+    {"parcels": '[("Ann", 3, False), ("Bob", 9, True), ("Ann", 8, False), ("Cid", 15, True), ("Bob", 7, False)]'},
+    [{"parcels": "[]"}, {"parcels": '[("Dan", 14, True), ("Dan", 15, True)]'}, {"parcels": '[("Eva", 7, False), ("Fay", 0, False)]'}],
+    "Пункт выдачи проверяет посылки на полке: в `parcels` кортежи `(клиент, дней на полке, премиальная ли доставка)`.",
+    ["Создай класс `Parcel` с клиентом и днями на полке. Метод `limit()` возвращает 7 — сколько дней посылка хранится. Свойство `overdue` через "
+     "`@property` равно `True`, если дней больше `limit()`.",
+     "Создай наследника `PremiumParcel`: его `limit()` вдвое больше родительского (через `super()`).",
+     "Собери посылки в словарь `клиент → список посылок` в порядке первого появления клиента.",
+     "Для каждого клиента выведи `<клиент>: <посылок> parcels, <просрочено> overdue`, затем `To return: ` и общее число просроченных посылок."],
+    "Свойство читается без скобок: `parcel.overdue`. Внутри оно вызывает `self.limit()` — у премиальной посылки сработает её вариант.",
+    S2,
+    [("премиальная хранится 7 дней", S2.replace("        return super().limit() * 2", "        return super().limit()")),
+     ("просрочка с последнего дня хранения", S2.replace("return self.days > self.limit()", "return self.days >= self.limit()"))],
+    [SUPER, ("re:@property", "Сделай overdue свойством через @property."), ("collection:dict", "Сгруппируй посылки в словаре по клиентам.")],
+))

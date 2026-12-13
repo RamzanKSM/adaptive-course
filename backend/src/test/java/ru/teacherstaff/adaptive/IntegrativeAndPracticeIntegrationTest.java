@@ -172,12 +172,12 @@ class IntegrativeAndPracticeIntegrationTest {
 
   @Test void datedPracticeListsOnlyActiveTasksOfTheCourseAndUsesTheSelectedVariant() throws Exception {
     String token = student("pr-date");
-    String first = "practice:java-practice32-posters", second = "practice:java-practice40-garden";
-    db.update("update tasks set active=1 where external_key in (?,?)", first, second);
+    String first = "practice:java-practice32-posters", second = "practice:java-practice40-boats", zachet = "practice:java-practice44-museum";
+    db.update("update tasks set active=1 where external_key in (?,?,?)", first, second, zachet);
     var dates = read(token, get("/api/attestation-practice/dates").param("language", "JAVA")).path("dates");
-    assertEquals(List.of("2026-12-01", "2026-12-14"), json.convertValue(dates, json.getTypeFactory().constructCollectionType(List.class, String.class)));
+    assertEquals(List.of("2026-12-01", "2026-12-14", "zachet"), json.convertValue(dates, json.getTypeFactory().constructCollectionType(List.class, String.class)));
     assertEquals(0, read(token, get("/api/attestation-practice/dates").param("language", "PYTHON")).path("dates").size());
-    db.update("update tasks set active=0 where external_key=?", second);
+    db.update("update tasks set active=0 where external_key in (?,?)", second, zachet);
     assertEquals(1, read(token, get("/api/attestation-practice/dates").param("language", "JAVA")).path("dates").size());
     start(token);
     expect(token, post("/api/attestation-practice").contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"JAVA\",\"date\":\"2026-12-14\"}"), 400, "INVALID_PRACTICE_DATE");
@@ -185,6 +185,17 @@ class IntegrativeAndPracticeIntegrationTest {
     read(token, post("/api/attestation-practice").contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"JAVA\",\"date\":\"2026-12-01\"}"));
     long taskId = nextTaskId(token);
     assertEquals(first, db.queryForObject("select external_key from tasks where id=?", String.class, taskId));
+  }
+
+  @Test void zachetPracticeIsChosenByItsNameWhateverThePlan() throws Exception {
+    String token = student("pr-zachet");
+    String zachet = "practice:java-practice44-atm";
+    db.update("update tasks set active=1 where external_key=?", zachet);
+    assertEquals(List.of("zachet"), json.convertValue(read(token, get("/api/attestation-practice/dates").param("language", "JAVA")).path("dates"),
+                                                      json.getTypeFactory().constructCollectionType(List.class, String.class)));
+    start(token);
+    read(token, post("/api/attestation-practice").contentType(MediaType.APPLICATION_JSON).content("{\"language\":\"JAVA\",\"date\":\"zachet\"}"));
+    assertEquals(zachet, db.queryForObject("select external_key from tasks where id=?", String.class, nextTaskId(token)));
   }
 
   @Test void octoberPracticeUsesGroupPlanOnSelectedDateAndFallsBackWithoutPlan() throws Exception {

@@ -118,7 +118,7 @@ class AttestationPractice {
     List<String> dates(Language lang) {
         return db.queryForList("select external_key from tasks where language=? and active=1 and mode=?", String.class,
                                lang.name(), AttestationBank.PRACTICE.mode()).stream()
-                .map(PracticeDates::dateOf).filter(Objects::nonNull).distinct().sorted().toList();
+                .map(AttestationVariants::of).filter(Objects::nonNull).distinct().sorted().toList();
     }
 
     Option choose(long user, long lessonId, Language lang, String date) {
@@ -127,7 +127,7 @@ class AttestationPractice {
         var levels = levels(lang, course);
         Integer level = levels.floor(passed);
         if (date != null && !dates(lang).contains(date))
-            throw new ApiError("INVALID_PRACTICE_DATE", "На эту дату нет тренировочных задач");
+            throw new ApiError("INVALID_PRACTICE_DATE", "Для этой аттестации нет тренировочных задач");
         if (date == null && level == null)
             throw new ApiError("PRACTICE_NOT_AVAILABLE", levels.isEmpty() ? "Тренировочной аттестации в курсе " + lang.title + " пока нет"
                     : "Тренировочная аттестация откроется, когда пройдёшь ещё " + topics(levels.first() - passed) + " по порядку");
@@ -139,10 +139,11 @@ class AttestationPractice {
             db.query("select t.external_key,ts.skill_code from tasks t join task_target_skills ts on ts.task_id=t.id where t.language=? and t.active=1 and t.mode=?",
                      (RowCallbackHandler) rs -> {
                          Integer at = position.get(rs.getString(2));
-                         if (at != null && date.equals(PracticeDates.dateOf(rs.getString(1)))) dateLevels.add(at);
+                         if (at != null && date.equals(AttestationVariants.of(rs.getString(1)))) dateLevels.add(at);
                      }, lang.name(), AttestationBank.PRACTICE.mode());
         }
-        Integer fit = plan == null || dateLevels.isEmpty() ? null : dateLevels.floor(plan.topics(LocalDate.parse(date)));
+        var variant = AttestationVariants.get(date);
+        Integer fit = plan == null || dateLevels.isEmpty() || variant == null || variant.day() == null ? null : dateLevels.floor(plan.topics(variant.day()));
         Integer dateLevel = fit != null ? fit : dateLevels.isEmpty() ? null : dateLevels.first();
         long[] order = ApiController.variantOrder(user);
         record Candidate(Option option, boolean solved, boolean given, String lastSolved, long rank) {
@@ -155,7 +156,7 @@ class AttestationPractice {
                  (RowCallbackHandler) rs -> {
                      Integer at = position.get(rs.getString(2));
                      long id = rs.getLong(1);
-                     if (at != null && (date == null ? at <= level : date.equals(PracticeDates.dateOf(rs.getString(6))) && (dateLevel == null || at.equals(dateLevel))))
+                     if (at != null && (date == null ? at <= level : date.equals(AttestationVariants.of(rs.getString(6))) && (dateLevel == null || at.equals(dateLevel))))
                          candidates.add(new Candidate(new Option(id, rs.getString(2), at), rs.getInt(3) == 1, rs.getInt(4) == 1, rs.getString(5),
                                                       (id % ApiController.VARIANT_PRIME * order[0] + order[1]) % ApiController.VARIANT_PRIME));
                  }, user, user, user, lang.name(), AttestationBank.PRACTICE.mode(), lessonId);

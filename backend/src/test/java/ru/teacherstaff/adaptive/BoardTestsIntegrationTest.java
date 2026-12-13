@@ -1393,19 +1393,33 @@ class BoardTestsIntegrationTest {
       long id = read(token, post("/api/board/tests/{id}/start", recalled.path("id").asLong())).path("id").asLong();
       var item = adminTest(admin, id).path("items").get(0);
       assertEquals(fits, item.path("taskId").asLong()); assertEquals(1, item.path("covers").asInt()); assertEquals(board.path("pace").path("topics").asInt(), item.path("planTopics").asInt());
-      // «План на дату» (owner: the plan of one Monday for every group): the plan of that day, whatever day the attestation is.
-      String total = String.valueOf(count("select count(*) from skills where language='JAVA'"));
-      expect(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationPlanDate\":\"26.10\"}"), status().isBadRequest(), "INVALID_SETTINGS");
-      var day = LocalDate.ofInstant(START, ZoneOffset.UTC).minusDays(29);
-      var settings = read(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationPlanDate\":\"" + day + "\"}"));
-      assertEquals(day.toString(), settings.path("attestationPlanDate").asText()); assertTrue(settings.path("studentStart").asBoolean(), "the other setting stays");
-      var dated = read(admin, get("/api/admin/board").param("group", "AT-PLAN").param("language", "JAVA")).path("attestation");
-      int k = BoardTests.minimum(Integer.parseInt(total), day.minusDays(1), day.plusDays(59), day);
-      assertEquals(day.toString(), dated.path("planDate").asText()); assertEquals(k, dated.path("planTopics").asInt()); assertTrue(k < board.path("pace").path("topics").asInt());
+      // The attestation the teacher holds (owner, 2026-12-13: a choice of the few attestations instead of a plan date).
+      expect(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationVariant\":\"26.10\"}"), status().isBadRequest(), "INVALID_SETTINGS");
+      var variants = read(admin, get("/api/admin/board/settings")).path("attestationVariants");
+      List<String> ids = new ArrayList<>(); variants.forEach(v -> ids.add(v.path("id").asText()));
+      assertEquals(List.of("2026-10-26", "2026-11-16", "2026-12-01", "2026-12-14", "zachet"), ids);
+      db.update("update tasks set active=1 where mode='ATTESTATION' and language='JAVA' and (external_key like 'attest:java-zach44-%' or external_key like 'attest:java-att32-%')");
+      int zachet = count("select count(*) from tasks where active=1 and external_key like 'attest:java-zach44-%'");
+      assertTrue(zachet >= 10, "the «Зачёт» pool ships with the bank");
+      var auto = read(admin, get("/api/admin/board").param("group", "AT-PLAN").param("language", "JAVA")).path("attestation");
+      assertTrue(auto.path("variant").isNull()); assertEquals(1, auto.path("tasks").asInt(), "without a choice «Зачёт» is never given and the plan still limits the topics");
+      var settings = read(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationVariant\":\"zachet\"}"));
+      assertEquals("zachet", settings.path("attestationVariant").asText()); assertTrue(settings.path("studentStart").asBoolean(), "the other setting stays");
+      var chosen = read(admin, get("/api/admin/board").param("group", "AT-PLAN").param("language", "JAVA")).path("attestation");
+      assertEquals("Зачёт", chosen.path("variantTitle").asText()); assertEquals(zachet, chosen.path("tasks").asInt()); assertTrue(chosen.path("planTopics").isNull(), "«Зачёт» covers the whole course");
       long id2 = read(token, post("/api/board/tests/{id}/start", callAttestation(admin, a, null).path("id").asLong())).path("id").asLong();
-      assertEquals(k, adminTest(admin, id2).path("items").get(0).path("planTopics").asInt());
-      assertTrue(read(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationPlanDate\":null}")).path("attestationPlanDate").isNull());
-    } finally { db.update("delete from app_settings where key in ('session_date','attestation_plan_date')"); db.update("update tasks set active=0 where mode='ATTESTATION'"); }
+      var zachetItem = adminTest(admin, id2).path("items").get(0);
+      assertTrue(zachetItem.path("externalKey").asText().startsWith("attest:java-zach44-"), zachetItem.toString());
+      read(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationVariant\":\"2026-12-01\"}"));
+      var december = read(admin, get("/api/admin/board").param("group", "AT-PLAN").param("language", "JAVA")).path("attestation");
+      assertEquals("2026-12-01", december.path("planDate").asText());
+      assertEquals(count("select count(*) from tasks where active=1 and external_key like 'attest:java-att32-%'"), december.path("tasks").asInt(), "only the tasks of the chosen attestation");
+      // The earlier setting of a plan date still counts when it names an attestation.
+      db.update("delete from app_settings where key='attestation_variant'");
+      db.update("insert into app_settings(key,value) values('attestation_plan_date','2026-12-01')");
+      assertEquals("2026-12-01", read(admin, get("/api/admin/board/settings")).path("attestationVariant").asText());
+      assertTrue(read(admin, put("/api/admin/board/settings").contentType(MediaType.APPLICATION_JSON).content("{\"attestationVariant\":null}")).path("attestationVariant").isNull());
+    } finally { db.update("delete from app_settings where key in ('session_date','attestation_plan_date','attestation_variant')"); db.update("update tasks set active=0 where mode='ATTESTATION'"); }
   }
 
   @Test void theAttestationPoolIsLoadedByKeyAndRetiresWhatLeftTheBank(@Autowired AttestationBank bank) throws Exception {
