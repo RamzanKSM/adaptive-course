@@ -147,12 +147,47 @@ class BoardTests implements DisposableBean {
         return Boolean.TRUE.equals(floor(items, scores(results, assessment))) ? Math.max(grade, FLOOR) : grade;
     }
 
+    // Only new attestation reviews carry a total. Old reports keep their original verdicts until reassessed.
+    private static Integer attestationPoints(Map<?, ?> assessment) {
+        return assessment != null && "DONE".equals(assessment.get("status")) && assessment.get("attestationPoints") instanceof Number points
+                ? points.intValue() : null;
+    }
+
+    static Map<String, Object> attestationReview(BoardAssessment review, Map<String, Object> result) {
+        boolean passed = Boolean.TRUE.equals(result.get("passed"));
+        boolean failedRun = result.get("console") instanceof Map<?, ?> console
+                && Set.of("RUNTIME_ERROR", "COMPILE_ERROR", "LIMIT").contains(String.valueOf(console.get("status")));
+        var criteria = new ArrayList<BoardAssessment.Criterion>();
+        int total = 0;
+        boolean working = false;
+        for (var criterion : review.criteria()) {
+            int points = criterion.points();
+            if (passed) points = BoardAssessment.CRITERION_MAX.get(criterion.key());
+            if ("execution".equals(criterion.key())) {
+                if (!passed && failedRun) points = 0;
+                working = points > 0;
+            }
+            total += points;
+            criteria.add(new BoardAssessment.Criterion(criterion.key(), points, criterion.explanation()));
+        }
+        if (criteria.size() != BoardAssessment.CRITERION_MAX.size())
+            throw new LlmUnavailableException("Неполный разбор критериев аттестации");
+        if (!working) total = Math.min(total, 84);
+        String verdict = total == 100 ? BoardAssessment.RIGHT : total > 0 ? BoardAssessment.PARTLY : "неверно";
+        var items = review.items().stream().map(i -> new BoardAssessment.Item(i.item(), verdict, i.explanation())).toList();
+        var view = new BoardAssessment(review.summary(), items, review.questions(), review.studentComment(), criteria).view();
+        view.put("attestationPoints", total);
+        return view;
+    }
+
     /**
      * Per item of a checked test (in its order) the score: passed → 1; else the LLM's verdict (a DONE assessment) «верно» → 1
      * (e.g. the logic is right and only the format of the output differs), «частично верно» → 0.5; else 0. Without an
      * assessment — the grade by the checks alone.
      */
     static Map<String, Double> scores(List<Map<String, Object>> results, Map<?, ?> assessment) {
+        Integer total = attestationPoints(assessment);
+        if (total != null) return Map.of("code", total / 100.0);
         var llm = new HashMap<Object, Double>();
         if (assessment != null && "DONE".equals(assessment.get("status")) && assessment.get("items") instanceof List<?> verdicts)
             for (var v : verdicts)
@@ -169,6 +204,8 @@ class BoardTests implements DisposableBean {
     }
 
     static int grade(List<Map<String, Object>> results, Map<?, ?> assessment) {
+        Integer total = attestationPoints(assessment);
+        if (total != null) return total >= 85 ? 5 : total >= 60 ? 4 : total >= 20 ? 3 : 2;
         return BoardItems.grade(percent(results, scores(results, assessment)));
     }
 
@@ -374,6 +411,10 @@ class BoardTests implements DisposableBean {
      * The score table: per item its weight and score (0, 0.5, 1); the points, the maximum and the percent (one decimal).
      */
     private static Map<String, Object> score(List<Map<String, Object>> results, Map<?, ?> assessment) {
+        Integer total = attestationPoints(assessment);
+        if (total != null)
+            return obj("points", total, "max", 100, "percent", total, "items",
+                       List.of(obj("kind", "code", "itemKey", "code", "weight", 100, "score", total / 100.0)));
         var scores = scores(results, assessment);
         var items = new ArrayList<Map<String, Object>>();
         double points = 0;
@@ -1370,7 +1411,7 @@ class BoardTests implements DisposableBean {
             }
             int rule = grade(results, null);
             db.update("update board_tests set results_json=?,rule_grade=?,suggested_grade=? where id=?", write(results), String.valueOf(rule),
-                      String.valueOf(suggested(items(t), results, null)), id);
+                      attestation(t) && rule < 5 ? null : String.valueOf(suggested(items(t), results, null)), id);
             log.info("Board test {} checked: {}, rule grade {}", id, results.stream().map(r -> r.get("kind") + (Boolean.TRUE.equals(r.get("passed")) ? " passed" : " failed")).toList(), rule);
             startAssessment(id);
         } catch (RuntimeException e) {
@@ -1386,7 +1427,7 @@ class BoardTests implements DisposableBean {
                 }
             } catch (RuntimeException ignored) {
             }
-            db.update("update board_tests set results_json=?,rule_grade='2',suggested_grade='2',assessment_json=? where id=? and results_json is null", write(results), write(unavailable(error)), id);
+            db.update("update board_tests set results_json=?,rule_grade='2',suggested_grade=case when format='ATTESTATION' then null else '2' end,assessment_json=? where id=? and results_json is null", write(results), write(unavailable(error)), id);
         } finally {
             processing.remove("check:" + id);
         }
@@ -1455,16 +1496,16 @@ class BoardTests implements DisposableBean {
      * The LLM's verdicts in the background; UNAVAILABLE at once when the LLM is off.
      */
     private void startAssessment(long id) {
-        if (!generator.available()) {
-            db.update("update board_tests set assessment_json=? where id=?", write(unavailable("LLM выключена или недоступна")), id);
-            return;
-        }
-        db.update("update board_tests set assessment_json=? where id=?", write(Map.of("status", "PENDING")), id);
+        boolean available = generator.available();
+        var state = available ? Map.of("status", "PENDING") : unavailable("LLM выключена или недоступна");
+        db.update("update board_tests set assessment_json=?, suggested_grade=case when format='ATTESTATION' and rule_grade='2' then null else suggested_grade end where id=?",
+                  write(state), id);
+        if (!available) return;
         executor.execute(() -> assess(id));
     }
 
     /**
-     * The LLM's verdicts and questions; the grade again with «частично верно» as half of a failed item → the suggested grade (the rule grade stays the checks' one).
+     * Attestations use a 100-point rubric. Ordinary board tests keep weighted verdicts.
      */
     void assess(long id) {
         if (!processing.add("assess:" + id)) return;
@@ -1478,13 +1519,15 @@ class BoardTests implements DisposableBean {
             long user = ((Number) t.get("user_id")).longValue();
             Map<String, Object> assessment;
             try {
-                assessment = generator.assessBoardTest(user, request).view();
+                var review = generator.assessBoardTest(user, request);
+                assessment = attestation(t) ? attestationReview(review, results.getFirst()) : review.view();
             } catch (LlmUnavailableException e) {
                 log.warn("Board test {} not assessed: {}", id, e.getMessage());
                 assessment = unavailable(e.getMessage());
             }
             int grade = grade(results, assessment);
-            String suggestedGrade = String.valueOf(suggested(items, results, assessment));
+            String suggestedGrade = attestation(t) && attestationPoints(assessment) == null && grade < 5
+                    ? null : String.valueOf(suggested(items, results, assessment));
             log.info("Board test {} assessed: {}, grade with the verdicts {}, suggested {}", id, assessment.get("status"), grade, suggestedGrade);
             db.update("update board_tests set assessment_json=?,suggested_grade=? where id=?", write(assessment), suggestedGrade, id);
         } catch (RuntimeException e) {
@@ -1513,7 +1556,9 @@ class BoardTests implements DisposableBean {
             var result = results.stream().filter(r -> key.equals(itemKey(r))).findFirst().orElse(Map.of());
             boolean passed = Boolean.TRUE.equals(result.get("passed"));
             String output = (String) result.get("output");
-            int weight = BoardItems.kind(kind).weight();
+            int weight = attestation(t) ? 100 : BoardItems.kind(kind).weight();
+            if (attestation(t) && result.get("console") instanceof Map<?, ?> console)
+                output = output + "\nКонсоль итогового решения: " + write(console);
             requestItems.add(switch (kind) {
                 case "parsons" -> {
                     var texts = new HashMap<Object, String>();
@@ -1531,7 +1576,7 @@ class BoardTests implements DisposableBean {
             });
         }
         String skill = (String) items.stream().filter(i -> "code".equals(i.get("kind"))).findFirst().orElse(items.getFirst()).get("skillCode");
-        return new BoardAssessmentRequest(Language.of(t.get("language")), skill, requestItems, recentRuns, Integer.parseInt((String) t.get("rule_grade")), wish);
+        return new BoardAssessmentRequest(Language.of(t.get("language")), skill, requestItems, recentRuns, Integer.parseInt((String) t.get("rule_grade")), wish, attestation(t) ? duration(t) : 0);
     }
 
     String commentDraft(long id, String wish) {

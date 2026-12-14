@@ -281,6 +281,8 @@ export type BoardVerdict = 'верно' | 'частично верно' | 'не�
 export interface BoardAssessment {
   status: AssessmentStatus; summary?: string | null; error?: string | null
   items?: { item: string; itemKey?: string; verdict: BoardVerdict | string; explanation: string }[] | null
+  attestationPoints?: number
+  criteria?: { key: string; points: number; max: number; explanation: string }[] | null
   /** 1–2 short questions to ask the student aloud (teacher-only). */
   questions?: string[] | null
   /** The LLM's draft of the comment for the student; the student sees only what the teacher saves. */

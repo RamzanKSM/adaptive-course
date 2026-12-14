@@ -97,4 +97,29 @@ class CodexAppServerTutorInstructionTest {
     assertFalse(CodexAppServerTutor.notTaughtRules(python).contains("функции"), "the functions topic itself may ask for functions");
     assertTrue(CodexAppServerTutor.notTaughtRules(python).contains("class"), "classes come later");
   }
+  @Test void timedAttestationUsesAndValidatesRubric() throws Exception {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    String prefix = "{\"summary\":\"Разбор\",\"items\":[],\"questions\":[],\"criteria\":[";
+    String rubric = "{\"key\":\"understanding\",\"points\":20,\"explanation\":\"Понял\"},"
+        + "{\"key\":\"constructs\",\"points\":10,\"explanation\":\"Класс\"},"
+        + "{\"key\":\"algorithm\",\"points\":5,\"explanation\":\"Цикл\"},"
+        + "{\"key\":\"completeness\",\"points\":0,\"explanation\":\"Не завершено\"},"
+        + "{\"key\":\"execution\",\"points\":0,\"explanation\":\"Ошибка\"}";
+    var a = CodexAppServerTutor.parseBoardAssessment(mapper.readTree(prefix + rubric + "]}"), java.util.List.of(), true);
+    var view = (java.util.List<?>) a.view().get("criteria");
+    assertEquals(java.util.Map.of("key", "understanding", "points", 20, "max", 20, "explanation", "Понял"), view.get(0));
+    assertThrows(LlmUnavailableException.class, () -> CodexAppServerTutor.parseBoardAssessment(mapper.readTree(prefix + rubric.replace("\"points\":20", "\"points\":21") + "]}"), java.util.List.of(), true));
+    assertThrows(LlmUnavailableException.class, () -> CodexAppServerTutor.parseBoardAssessment(mapper.readTree(prefix + rubric.replace("\"execution\"", "\"algorithm\"") + "]}"), java.util.List.of(), true));
+    assertThrows(LlmUnavailableException.class, () -> CodexAppServerTutor.parseBoardAssessment(mapper.readTree(prefix + rubric.replace("\"points\":20", "\"points\":20.0") + "]}"), java.util.List.of(), true));
+    assertThrows(LlmUnavailableException.class, () -> CodexAppServerTutor.parseBoardAssessment(mapper.readTree(prefix + rubric.replace("Понял", " ") + "]}"), java.util.List.of(), true));
+    assertThrows(LlmUnavailableException.class, () -> CodexAppServerTutor.parseBoardAssessment(mapper.readTree("{\"summary\":\"Да\"}"), java.util.List.of(), true));
+    var ordinary = new BoardAssessmentRequest(Language.JAVA, "TOPIC", java.util.List.of(), java.util.List.of(), 3);
+    var timed = new BoardAssessmentRequest(Language.JAVA, "TOPIC", java.util.List.of(), java.util.List.of(), 3, null, 900);
+    assertTrue(CodexAppServerTutor.boardPrompt(timed).contains("900 секунд"));
+    assertFalse(CodexAppServerTutor.boardPrompt(ordinary).contains("900 секунд"));
+    assertFalse(new BoardAssessment("Да", java.util.List.of(), java.util.List.of()).view().containsKey("criteria"));
+    assertTrue(CodexAppServerTutor.boardSchema(java.util.List.of("code"), true).toString().contains("criteria"));
+    assertFalse(CodexAppServerTutor.boardSchema(java.util.List.of("code"), false).toString().contains("criteria"));
+  }
+
 }

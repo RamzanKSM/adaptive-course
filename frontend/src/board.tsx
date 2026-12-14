@@ -1312,7 +1312,7 @@ function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?:
     {items.map((item, i) => {
       const check = checkOf(test, item, i)
       return <BoardItemBlock key={itemKey(item)} id={`board-review-${test.id}-${itemKey(item)}`} labelledBy={`board-review-tab-${test.id}-${itemKey(item)}`} hidden={i !== shown}
-        item={item} check={check} explanation={explanation(item)}>
+        item={item} check={check} explanation={explanation(item)} attestation={isAttestation(test)}>
         {onReplace && !(test.bankTask && !item.itemKey) && <ReplaceItem key={`${itemKey(item)}:${item.taskId ?? ''}`} kind={item.kind} onReplace={kind => onReplace(itemKey(item), kind)} />}
         {item.statement && <div className="board-statement-open"><small>{uiText("Условие")}</small><Markdown>{item.statement}</Markdown></div>}
         {item.kind === 'parsons' ? <ParsonsReview item={item} placed={(Array.isArray(test.answers?.[itemKey(item)]) ? test.answers?.[itemKey(item)] as string[] : null)} assembled={check?.program ?? null} />
@@ -1340,7 +1340,7 @@ function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?:
     })}
     {test.coverage && <CoverageTable coverage={test.coverage} answered={!!test.answers?.code?.trim()} />}
 
-    {test.score && <ScoreTable items={items} score={test.score} />}
+    {test.score && !isAttestation(test) && <ScoreTable items={items} score={test.score} />}
     <Runs items={items} runs={test.runs ?? []} language={test.language ?? items[0]?.language ?? 'JAVA'} />
   </>
 }
@@ -1376,7 +1376,8 @@ function CoverageTable({ coverage, answered }: { coverage: BoardCoverage[]; answ
 /** The right column of an opened test: the facts, the LLM assessment and the final grade. */
 function BoardSummary({ test, assess, saveGrade }: { test: BoardAdminTest; assess: () => Promise<void>; saveGrade: (grade: BoardGrade | null, comment: string, reportVisible: boolean) => Promise<boolean> }) {
   const assessmentStatus = test.assessment?.status ?? test.assessmentStatus
-  const score = test.score
+  const attest = isAttestation(test)
+  const score = attest && !test.assessment?.criteria?.length ? null : test.score
   const ran = test.status === 'STARTED' || test.status === 'FINISHED'
   return <aside className="card board-summary" aria-label={tr(currentLocale(), `Итог: ${test.displayName}`, `Bilan : ${test.displayName}`, `النتيجة: ${test.displayName}`)}>
     <h2 className="card-title">{uiText("Итог ·")} {test.displayName}</h2>
@@ -1385,13 +1386,13 @@ function BoardSummary({ test, assess, saveGrade }: { test: BoardAdminTest; asses
         <span className="mini-stats-cell"><b><StatusChip status={test.paceStatus} /></b><small>{test.floor ? (test.floor.met == null ? tr(currentLocale(), `впереди минимума · минимум верно → не ниже ${test.floor.grade}`, `au-delà du minimum · minimum correct → au moins ${test.floor.grade}`, `متقدم على الحد الأدنى · الحد صحيح ← الدرجة ${test.floor.grade} على الأقل`)
           : test.floor.met ? tr(currentLocale(), `минимум сделан · не ниже ${test.floor.grade}`, `minimum atteint · au moins ${test.floor.grade}`, `الحد الأدنى مكتمل · ${test.floor.grade} على الأقل`) : uiText("впереди минимума · минимум не сделан")) : uiText("темп к сессии · на оценку не влияет")}</small></span>
         <span className="mini-stats-cell"><b>{score ? <span className="tabular">{Math.round(score.percent)}%</span> : '—'}</b><small>{score ? tr(currentLocale(), `баллы ${decimal(score.points)} из ${decimal(score.max)}`, `points ${decimal(score.points)} sur ${decimal(score.max)}`, `النقاط ${decimal(score.points)} من ${decimal(score.max)}`) : uiText("баллы — после проверки")}</small></span>
-        <span className="mini-stats-cell"><b><GradeChip grade={test.ruleGrade} small /></b><small>{uiText("по проверкам (без LLM)")}</small></span>
+        {!attest && <span className="mini-stats-cell"><b><GradeChip grade={test.ruleGrade} small /></b><small>{uiText("по проверкам (без LLM)")}</small></span>}
         <span className="mini-stats-cell"><b>{assessmentStatus === 'PENDING' ? <span className="spinner" aria-hidden="true" /> : <GradeChip grade={test.suggestedGrade} small />}</b><small>{uiText("предложено (с учётом LLM)")}</small></span>
       </div>
       <p className="teacher-note"><Icon name="lock" size={14} />{uiText("Только для преподавателя — на экране у доски этого нет.")}</p>
     </>}
     {test.status === 'FINISHED' ? <>
-      <Assessment items={test.items ?? []} assessment={test.assessment} status={assessmentStatus} finished onAssess={assess} />
+      <Assessment items={test.items ?? []} assessment={test.assessment} status={assessmentStatus} finished attestation={attest} onAssess={assess} />
       <GradeForm key={`${test.id}:${test.gradedAt ?? ''}:${test.finalGrade ?? ''}:${test.reportVisible !== false}`} test={test} onSave={saveGrade} />
     </> : <p className="muted small">{test.status === 'STARTED' ? uiText("Тест идёт — оценка LLM и итоговая оценка появятся, когда студент сдаст тест.") : SUMMARY_HINT}</p>}
   </aside>
@@ -1419,12 +1420,12 @@ function ReplaceItem({ kind, onReplace }: { kind: BoardItemKind; onReplace: (kin
   </div>
 }
 
-function BoardItemBlock({ id, labelledBy, hidden, item, check, explanation, children }: {
-  id: string; labelledBy: string; hidden: boolean; item: BoardAdminItem; check: BoardCheck | null; explanation?: { verdict: string; explanation: string }; children: ReactNode
+function BoardItemBlock({ id, labelledBy, hidden, item, check, explanation, attestation, children }: {
+  id: string; labelledBy: string; hidden: boolean; item: BoardAdminItem; check: BoardCheck | null; attestation: boolean; explanation?: { verdict: string; explanation: string }; children: ReactNode
 }) {
   const topic = item.skillTitle ?? item.skillCode
   return <div className="board-detail-item" id={id} role="tabpanel" aria-labelledby={labelledBy} hidden={hidden}>
-    <p className="muted small board-item-ref">{item.title && <><b>{item.title}</b> · </>}{[tr(currentLocale(), `вес ${KIND[item.kind]?.weight ?? '—'}`, `poids ${KIND[item.kind]?.weight ?? '—'}`, `الوزن ${KIND[item.kind]?.weight ?? '—'}`), topic && tr(currentLocale(), `тема: ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`, `notion : ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`, `الموضوع: ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`), item.difficulty != null && tr(currentLocale(), `сложность ${item.difficulty}`, `difficulté ${item.difficulty}`, `الصعوبة ${item.difficulty}`),
+    <p className="muted small board-item-ref">{item.title && <><b>{item.title}</b> · </>}{[!attestation && tr(currentLocale(), `вес ${KIND[item.kind]?.weight ?? '—'}`, `poids ${KIND[item.kind]?.weight ?? '—'}`, `الوزن ${KIND[item.kind]?.weight ?? '—'}`), topic && tr(currentLocale(), `тема: ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`, `notion : ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`, `الموضوع: ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`), item.difficulty != null && tr(currentLocale(), `сложность ${item.difficulty}`, `difficulté ${item.difficulty}`, `الصعوبة ${item.difficulty}`),
       item.externalKey ?? (item.taskId != null ? tr(currentLocale(), `задача #${item.taskId}`, `exercice #${item.taskId}`, `التمرين #${item.taskId}`) : null), item.replacedTaskIds?.length && tr(currentLocale(), `заменено: ${item.replacedTaskIds.length}`, `remplacés : ${item.replacedTaskIds.length}`, `اتبدل: ${item.replacedTaskIds.length}`)].filter(Boolean).join(' · ')}</p>
     {children}
     {item.kind !== 'code' && check && (check.feedback || check.output) && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{check.feedback || check.output}</pre></div>}
@@ -1497,7 +1498,7 @@ function Runs({ runs, language, items }: { items: BoardAdminItem[]; runs: BoardR
   </details>
 }
 
-function Assessment({ items, assessment, status, finished, onAssess }: { items: BoardAdminItem[]; assessment: BoardAssessment | null; status: BoardAssessment['status'] | null | undefined; finished: boolean; onAssess: () => Promise<void> }) {
+function Assessment({ items, assessment, status, finished, attestation, onAssess }: { items: BoardAdminItem[]; assessment: BoardAssessment | null; status: BoardAssessment['status'] | null | undefined; finished: boolean; attestation: boolean; onAssess: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const again = finished && <button type="button" className="ghost small-button" disabled={busy || status === 'PENDING'} onClick={async () => { setBusy(true); await onAssess(); setBusy(false) }}>
     {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" size={15} />}{uiText("Оценить заново")}</button>
@@ -1508,9 +1509,11 @@ function Assessment({ items, assessment, status, finished, onAssess }: { items: 
       : status === 'PENDING' ? <p className="loading-note"><span className="spinner" aria-hidden="true" /> {uiText("LLM разбирает ответы…")}</p>
         : status === 'DONE' && assessment ? <>
           {assessment.summary && <p className="board-assessment-summary">{assessment.summary}</p>}
-          {!!assessment.items?.length && <ul className="board-verdicts">{assessment.items.map(v => <li key={v.itemKey ?? v.item}>
+          {attestation && assessment.criteria?.length ? <AttestationCriteria criteria={assessment.criteria} total={assessment.attestationPoints} /> : null}
+          {attestation && !assessment.criteria?.length && <p className="muted small">{tr(currentLocale(), "В этой оценке нет разбора по критериям. Нажмите «Оценить заново», чтобы получить его.", "Cette évaluation ne contient pas de détail par critère. Relancez l’évaluation pour l’obtenir.", "هذا التقييم لا يحتوي على تفاصيل المعايير. أعد التقييم للحصول عليها.")}</p>}
+          {!attestation && !!assessment.items?.length && <ul className="board-verdicts">{assessment.items.map(v => <li key={v.itemKey ?? v.item}>
             {boardItemTitle(items, v.itemKey ?? v.item)} <span className={`board-verdict ${verdictTone(v.verdict)}`}>{v.verdict}</span></li>)}</ul>}
-          <p className="muted small">{uiText("Пояснения по каждому заданию — во вкладках заданий.")}</p>
+          {!attestation && <p className="muted small">{uiText("Пояснения по каждому заданию — во вкладках заданий.")}</p>}
           {questions.length > 0 && <div className="board-questions">
             <b><Icon name="chat" size={15} /> {uiText("Вопросы для устного разбора")}</b>
             <ol>{questions.map((q, i) => <li key={i}>{q}</li>)}</ol>
@@ -1518,6 +1521,28 @@ function Assessment({ items, assessment, status, finished, onAssess }: { items: 
         </>
           : <p className="board-unavailable"><Icon name="x" size={15} /> {uiText("LLM недоступна")}{assessment?.error ? `: ${assessment.error}` : ''}{uiText(". Оцени сам — проверки и код во вкладках заданий.")}</p>}
     {again}
+  </div>
+}
+
+
+function AttestationCriteria({ criteria, total }: { criteria: NonNullable<BoardAssessment['criteria']>; total?: number }) {
+  const labels: Record<string, string> = {
+    understanding: tr(currentLocale(), 'Понимание задачи', 'Compréhension du problème', 'فهم المسألة'),
+    constructs: tr(currentLocale(), 'Конструкции языка', 'Constructions du langage', 'تراكيب اللغة'),
+    algorithm: tr(currentLocale(), 'Алгоритм', 'Algorithme', 'الخوارزمية'),
+    completeness: tr(currentLocale(), 'Полнота решения', 'Solution complète', 'اكتمال الحل'),
+    execution: tr(currentLocale(), 'Работоспособность', 'Exécution', 'التنفيذ'),
+  }
+  const rawTotal = criteria.reduce((sum, criterion) => sum + criterion.points, 0)
+  const capped = total != null && total < rawTotal
+  return <div className="board-score">
+    <h4>{tr(currentLocale(), 'Баллы по критериям', 'Points par critère', 'النقاط حسب المعايير')}</h4>
+    <div className="table-scroll"><table className="data-table board-score-table"><tbody>
+      {criteria.map(c => <tr key={c.key}><td className="text"><b>{labels[c.key] ?? c.key}</b><p>{c.explanation}</p></td><td>{decimal(c.points)} / {decimal(c.max)}</td></tr>)}
+      <tr><td className="text"><b>{uiText('Итого')}</b></td><td><b>{decimal(total ?? rawTotal)} / 100</b></td></tr>
+    </tbody></table></div>
+    {capped && <p className="muted small">{tr(currentLocale(), 'За работоспособность выставлено 0, поэтому итог ограничен 84 баллами.', 'L’exécution vaut 0 : le total est donc limité à 84 points.', 'نقاط التنفيذ صفر، لذلك المجموع محدد بـ 84 نقطة.')}</p>}
+    <p className="muted small">{tr(currentLocale(), 'Оценка: от 85 — 5, от 60 — 4, от 20 — 3, ниже 20 — 2.', 'Note : dès 85 — 5, dès 60 — 4, dès 20 — 3, moins de 20 — 2.', 'الدرجة: من 85 — 5، من 60 — 4، من 20 — 3، أقل من 20 — 2.')}</p>
   </div>
 }
 

@@ -1295,6 +1295,55 @@ class BoardTestsIntegrationTest {
 
   // ---------------------------------------------------------------- attestation
 
+  @Test void attestationThresholdsUsePointsInsteadOfTheLegacyVerdict() {
+    var failed = List.of(result("code", false));
+    for (var entry : Map.of(0, 2, 19, 2, 20, 3, 59, 3, 60, 4, 84, 4, 85, 5, 100, 5).entrySet()) {
+      var assessment = Map.of("status", "DONE", "attestationPoints", entry.getKey());
+      assertEquals(entry.getValue(), BoardTests.grade(failed, assessment));
+    }
+  }
+
+  @Test void attestationExecutionCapsBrokenProgramsAndPreservesPassedChecks() {
+    var criteria = BoardAssessment.CRITERION_MAX.entrySet().stream()
+        .map(e -> new BoardAssessment.Criterion(e.getKey(), e.getValue(), "Подробности")).toList();
+    var review = new BoardAssessment("Разбор", List.of(), List.of(), null, criteria);
+    var broken = BoardTests.attestationReview(review, Map.of("passed", false, "console", Map.of("status", "RUNTIME_ERROR")));
+    assertEquals(84, broken.get("attestationPoints"));
+    var low = criteria.stream().map(c -> new BoardAssessment.Criterion(c.key(), 0, c.explanation())).toList();
+    var passed = BoardTests.attestationReview(new BoardAssessment("Разбор", List.of(), List.of(), null, low), result("code", true));
+    assertEquals(100, passed.get("attestationPoints"));
+  }
+
+  @Test void attestationRubricSurvivesReloadAndReassessmentKeepsTeacherGrade() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("rubric-a", "Студент", "AT-RUBRIC");
+    long student = studentId("rubric-a");
+    String topic = skill("BT_RUBRIC", 99);
+    attestationTask(topic, "attest:rubric-test", "reference");
+    long id = callAttestation(admin, student, 30).path("id").asLong();
+    read(token, post("/api/board/tests/{id}/start", id));
+    read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"unfinished\"}"));
+    assertTrue(checked(admin, id).path("suggestedGrade").isNull());
+    read(admin, patch("/api/admin/board/tests/{id}", id).contentType(MediaType.APPLICATION_JSON).content("{\"finalGrade\":\"3\"}"));
+    when(generator.available()).thenReturn(true);
+    when(generator.assessBoardTest(eq(student), any())).thenReturn(new BoardAssessment("Есть основа алгоритма.",
+        List.of(new BoardAssessment.Item("code", "неверно", "Не хватает вывода")), List.of(), null, List.of(
+            new BoardAssessment.Criterion("understanding", 15, "Понял условие"),
+            new BoardAssessment.Criterion("constructs", 20, "Создал классы"),
+            new BoardAssessment.Criterion("algorithm", 15, "Начал цикл"),
+            new BoardAssessment.Criterion("completeness", 10, "Нет отчёта"),
+            new BoardAssessment.Criterion("execution", 0, "Ошибка запуска"))));
+    read(admin, post("/api/admin/board/tests/{id}/assess", id));
+    var view = assessed(admin, id);
+    assertEquals("4", view.path("suggestedGrade").asText());
+    assertEquals("3", view.path("finalGrade").asText());
+    assertEquals(60, view.at("/score/points").asInt());
+    assertEquals(100, view.at("/score/max").asInt());
+    assertEquals(5, view.at("/assessment/criteria").size());
+    assertEquals("частично верно", view.at("/assessment/items/0/verdict").asText());
+    verify(generator).assessBoardTest(eq(student), argThat(r -> r.attestationSeconds() == 1800));
+  }
+
   @Test void anAttestationGivesStudentsCalledTogetherDifferentStoriesOfThePoolAndClosesTheirLessons() throws Exception {
     String admin = login("admin", "admin-pass");
     db.update("update app_settings set value='false' where key='board_student_start'"); // an attestation starts at the own computer anyway

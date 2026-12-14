@@ -96,14 +96,18 @@ record ReviewRequest(
  * its weight, the student's final program and its check, the «Запустить» runs during the test (oldest first, at most
  * BoardTests.LLM_RUNS, each tagged with its item) and the grade by the checks alone. skillCode: for the LLM call log.
  */
-record BoardAssessmentRequest(Language language, String skillCode, List<Item> items, List<Run> runs, int ruleGrade, String commentWish) {
+record BoardAssessmentRequest(Language language, String skillCode, List<Item> items, List<Run> runs, int ruleGrade, String commentWish, int attestationSeconds) {
     BoardAssessmentRequest {
         items = List.copyOf(items);
         runs = List.copyOf(runs);
     }
 
     BoardAssessmentRequest(Language language, String skillCode, List<Item> items, List<Run> runs, int ruleGrade) {
-        this(language, skillCode, items, runs, ruleGrade, null);
+        this(language, skillCode, items, runs, ruleGrade, null, 0);
+    }
+
+    BoardAssessmentRequest(Language language, String skillCode, List<Item> items, List<Run> runs, int ruleGrade, String commentWish) {
+        this(language, skillCode, items, runs, ruleGrade, commentWish, 0);
     }
 
     /**
@@ -134,17 +138,23 @@ record BoardAssessmentRequest(Language language, String skillCode, List<Item> it
  * of it — 1–2 questions the teacher can ask aloud, and a draft of
  * the comment for the student that the teacher edits before saving (null when the assessor gave none).
  */
-record BoardAssessment(String summary, List<Item> items, List<String> questions, String studentComment) {
+record BoardAssessment(String summary, List<Item> items, List<String> questions, String studentComment, List<Criterion> criteria) {
+    static final java.util.Map<String, Integer> CRITERION_MAX = java.util.Map.of("understanding", 20, "constructs", 30, "algorithm", 25, "completeness", 15, "execution", 10);
     static final List<String> VERDICTS = List.of("верно", "частично верно", "неверно");
     static final String RIGHT = "верно", PARTLY = "частично верно";
 
     BoardAssessment {
         items = items == null ? List.of() : List.copyOf(items);
         questions = questions == null ? List.of() : List.copyOf(questions);
+        criteria = criteria == null ? List.of() : List.copyOf(criteria);
     }
 
     BoardAssessment(String summary, List<Item> items, List<String> questions) {
-        this(summary, items, questions, null);
+        this(summary, items, questions, null, List.of());
+    }
+
+    BoardAssessment(String summary, List<Item> items, List<String> questions, String studentComment) {
+        this(summary, items, questions, studentComment, List.of());
     }
 
     java.util.Map<String, Object> view() {
@@ -161,10 +171,17 @@ record BoardAssessment(String summary, List<Item> items, List<String> questions,
         view.put("summary", summary);
         view.put("items", list);
         view.put("questions", questions);
+        if (!criteria.isEmpty()) {
+            var rubric = new java.util.ArrayList<java.util.Map<String, Object>>();
+            for (Criterion c : criteria) rubric.add(java.util.Map.of("key", c.key(), "points", c.points(), "max", CRITERION_MAX.get(c.key()), "explanation", c.explanation()));
+            view.put("criteria", rubric);
+        }
         view.put("studentComment", studentComment);
         view.put("error", null);
         return view;
     }
+
+    record Criterion(String key, int points, String explanation) {}
 
     record Item(String item, String verdict, String explanation) {
     }
