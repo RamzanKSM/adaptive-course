@@ -1116,12 +1116,11 @@ class BoardTests implements DisposableBean {
      * what it covers and its reference for the teacher.
      */
     private Map<String, Object> attestationItem(long user, Language lang, String group, Instant now, Set<Long> exclude) {
-        var options = attestationOptions(lang, group, now, exclude);
+        var options = shuffled(attestationOptions(lang, group, now, exclude));
         if (options.isEmpty()) throw noAttestationTask(lang, group, now, !exclude.isEmpty());
         var seen = attestationTasks("user_id=?", user);
         var running = attestationTasks("status='STARTED' and language=?", lang.name());
         var used = attestationTasks("group_name is ? and language=?", group, lang.name());
-        Collections.shuffle(options, random);
         options.sort(Comparator.comparing((Option o) -> seen.containsKey(o.id())).thenComparing(o -> running.containsKey(o.id()))
                              .thenComparing(Comparator.comparingInt(Option::covers).reversed()).thenComparingInt(o -> used.getOrDefault(o.id(), 0)));
         var o = options.getFirst();

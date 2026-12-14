@@ -1365,6 +1365,35 @@ class BoardTestsIntegrationTest {
     db.update("update tasks set active=0 where mode='ATTESTATION'");
   }
 
+  @ParameterizedTest
+  @EnumSource(Language.class)
+  void datedAttestationStartsAndCanBeReplacedWithAGroupPlan(Language language) throws Exception {
+    String admin = login("admin", "admin-pass");
+    String login = "dated-" + language.name().toLowerCase(Locale.ROOT);
+    String token = createStudent(login, "Студент", "AT-DATED");
+    long student = studentId(login);
+    long lessonId = lesson(student, Instant.parse("2026-09-01T10:00:00Z"), true);
+    db.update("update lessons set language=? where id=?", language.name(), lessonId);
+    String prefix = language == Language.JAVA ? "attest:java-att40-" : "attest:py-att47-";
+    db.update("update tasks set active=1 where mode='ATTESTATION' and external_key like ?", prefix + "%");
+    db.update("insert or replace into app_settings(key,value) values ('session_date','2026-12-25'),('attestation_variant','2026-12-14')");
+    try {
+      String body = json.writeValueAsString(Map.of("userId", student, "language", language.name(), "format", "ATTESTATION"));
+      long id = read(admin, post("/api/admin/board/call").contentType(MediaType.APPLICATION_JSON).content(body)).path("id").asLong();
+      var started = read(token, post("/api/board/tests/{id}/start", id));
+      assertEquals("STARTED", started.path("status").asText());
+      var first = adminTest(admin, id).path("items").get(0);
+      assertTrue(first.path("planTopics").isNumber());
+      assertTrue(first.path("externalKey").asText().startsWith(prefix));
+      var next = read(admin, post("/api/admin/board/tests/{id}/items/code/replace", id)).path("items").get(0);
+      assertTrue(next.path("externalKey").asText().startsWith(prefix));
+      assertNotEquals(first.path("taskId"), next.path("taskId"));
+    } finally {
+      db.update("delete from app_settings where key in ('session_date','attestation_variant')");
+      db.update("update tasks set active=0 where mode='ATTESTATION' and external_key like ?", prefix + "%");
+    }
+  }
+
   @Test void anAttestationTakesOnlyPoolTasksWithinThePlanAndAnyPositiveTime() throws Exception {
     String admin = login("admin", "admin-pass");
     db.update("update tasks set active=0 where mode='ATTESTATION'");
