@@ -1126,29 +1126,41 @@ public class ApiController {
         var cases = taskCases(task);
         PistonCodeRunner.Run result;
         // Function and input/output tasks: the recorded cases (every example and a random sample of hidden ones).
-        if (!cases.isEmpty()) result = verifier.runCases(lang, source, goal, TestCases.sample(cases, random));
+        if (!cases.isEmpty()) {
+            var sample = TestCases.sample(cases, random);
+            result = checkSubmission(lang, console, () -> verifier.runCases(lang, source, goal, sample));
+        }
         else if (goal != null && goal.kind() == TaskGoal.Kind.FIXED_ARITHMETIC) {
             // «Calculate»: the output decides whether the answer is right; whether it was calculated is the LLM's question,
             // and the syntax tree's when the LLM cannot be asked.
-            result = verifier.runOutputOnly(lang, source, testSource, goal);
+            result = checkSubmission(lang, console, () -> verifier.runOutputOnly(lang, source, testSource, goal));
             if (result.passed()) {
                 review = calculationReview(u, lang, taskRow, source, goal);
                 if (review != null) {
                     grader = "LLM";
                     if (!review.accepted())
                         result = new PistonCodeRunner.Run(false, review.text(), PistonCodeRunner.Outcome.CHECK_FAILED);
-                } else result = verifier.run(lang, source, testSource, goal);
+                } else result = checkSubmission(lang, console, () -> verifier.run(lang, source, testSource, goal));
             }
-        } else result = verifier.run(lang, source, testSource, goal);
+        } else result = checkSubmission(lang, console, () -> verifier.run(lang, source, testSource, goal));
         long testsNs = System.nanoTime() - testsStarted;
         long waitStarted = System.nanoTime();
         var timedConsole = console.join();
         long consoleWaitNs = System.nanoTime() - waitStarted;
+        if (lang == Language.JAVA && timedConsole.console() != null
+                && PistonCodeRunner.TIME_LIMIT.equals(timedConsole.console().error())
+                && !PistonCodeRunner.TIME_LIMIT.equals(result.output())) {
+            timedConsole = consoleAsync(lang, source).join();
+            consoleWaitNs = System.nanoTime() - waitStarted;
+        }
         var consoleRun = timedConsole.console();
         var mismatch = outputMismatch(result, goal, cases.isEmpty(), consoleRun);
         String reviewJson = review == null ? null : jsonText(review.view());
         // The sandbox itself failed (Piston/isolate crash, service down): not the student's mistake, so no attempt is recorded.
         if (result.outcome() == PistonCodeRunner.Outcome.UNAVAILABLE) {
+            if (PistonCodeRunner.TIME_LIMIT.equals(result.output()))
+                return ResponseEntity.status(503).body(Map.of("error", "RUNNER_UNAVAILABLE", "message",
+                        translations.text("Проверка Java дважды превысила лимит времени. Попытка не засчитана. Повтори отправку чуть позже.", "system-error", List.of())));
             log.warn("Attempt on task {} ({}) not checked: the sandbox failed: {}", task, lang, result.output());
             return ResponseEntity.status(503).body(Map.of("error", "RUNNER_UNAVAILABLE", "message", translations.text("Проверка не удалась из-за сбоя песочницы — это не ошибка в решении. Отправь решение ещё раз: попытка не засчитана.", "system-error", List.of()), "runner", runner(lang)));
         }
@@ -1209,6 +1221,15 @@ public class ApiController {
         var console = codeRunner.console(lang, source, stdin);
         log.info("Console run ({}): {} in {} ms", lang, console.status(), (System.nanoTime() - started) / 1_000_000);
         return ResponseEntity.ok(Map.of("console", console.view()));
+    }
+
+    private PistonCodeRunner.Run checkSubmission(Language lang, java.util.concurrent.CompletableFuture<TimedConsole> console,
+                                                 java.util.function.Supplier<PistonCodeRunner.Run> check) {
+        var result = check.get();
+        if (lang != Language.JAVA || !PistonCodeRunner.TIME_LIMIT.equals(result.output())) return result;
+        console.join();
+        log.info("Retrying Java check once after the parallel console run finished");
+        return check.get();
     }
 
     /**

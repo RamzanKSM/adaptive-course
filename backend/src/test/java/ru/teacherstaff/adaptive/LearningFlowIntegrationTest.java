@@ -527,6 +527,19 @@ class LearningFlowIntegrationTest {
     mvc.perform(post("/api/run").cookie(cookie(other)).contentType(MediaType.APPLICATION_JSON).content("{\"sourceCode\":\"print(1)\"}")).andExpect(status().isOk());
   }
 
+  @Test void retryJavaTimeoutAndSkipStarvedAttempts() throws Exception {
+    String token=createStudentAndLogin("timeout-origin"); long student=studentId("timeout-origin"); submitDiagnostic(token,student,false);
+    addTask("timeout task"); prepareOnlySkill(student,"BASIC_CODE_READING"); start(token);
+    long task=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andReturn().getResponse().getContentAsString()).path("task").path("id").asLong();
+    var timeout=new PistonCodeRunner.Run(false,PistonCodeRunner.TIME_LIMIT,PistonCodeRunner.Outcome.UNAVAILABLE);
+    when(runner.run(eq(Language.JAVA),eq("RETRY"),anyString())).thenReturn(timeout,timeout,timeout,new PistonCodeRunner.Run(true,"ok"));
+    String body=json.writeValueAsString(Map.of("taskId",task,"sourceCode","RETRY"));
+    mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isServiceUnavailable());
+    assertEquals(0,db.queryForObject("select count(*) from submissions s join lessons l on l.id=s.lesson_id where l.user_id=?",Integer.class,student));
+    mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+    assertEquals(1,db.queryForObject("select count(*) from submissions s join lessons l on l.id=s.lesson_id where l.user_id=?",Integer.class,student));
+  }
+
   /**
    * The production hang: with one CPU the JVM had a single carrier for virtual threads, the Codex reader blocked on it,
    * and the console run of a submission (a virtual thread) waited minutes for it. Here every carrier is held by a pinned

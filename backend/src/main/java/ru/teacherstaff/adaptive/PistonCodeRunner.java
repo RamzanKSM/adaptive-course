@@ -73,6 +73,10 @@ class PistonCodeRunner {
     private final Map<Language, String> configuredVersions = new EnumMap<>(Language.class);
     private final Map<Language, String> discoveredVersions = new ConcurrentHashMap<>();
     private final Map<Language, CachedStatus> statuses = new ConcurrentHashMap<>();
+    static final String TIME_LIMIT = "Превышен лимит времени выполнения.";
+    @Value("${PISTON_JAVA_TIMEOUT_MS:0}")
+    private long javaTimeout;
+
     private final long compileTimeout, runTimeout, compileMemory, runMemory;
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -220,7 +224,7 @@ class PistonCodeRunner {
     static String limitFeedback(JsonNode execution) {
         String details = (execution.path("message").asText("") + "\n" + execution.path("status").asText("") + "\n" + execution.path("signal").asText("") + "\n" + execution.path("stderr").asText("") + "\n" + execution.path("output").asText("")).toLowerCase();
         if ("to".equals(execution.path("status").asText("").toLowerCase()) || details.contains("timeout") || details.contains("time limit") || details.contains("timed out"))
-            return "Превышен лимит времени выполнения.";
+            return TIME_LIMIT;
         if (details.contains("memory limit") || details.contains("out of memory") || details.contains("memoryerror") || details.contains("outofmemoryerror") || OOM.matcher(details).find() || Integer.valueOf(137).equals(exitCode(execution)))
             return "Превышен лимит памяти.";
         return null;
@@ -311,6 +315,16 @@ class PistonCodeRunner {
             Integer code = exitCode(run);
             String stdout = run.path("stdout").asText("");
             boolean passed = code != null && code == 0 && passMarker.equals(stdout.strip());
+            // Single-file Java compiles inside the run stage. Under contention the wall
+            // deadline can expire while the JVM has had very little CPU time.
+            if ("TO".equalsIgnoreCase(run.path("status").asText())) {
+                long cpu = run.path("cpu_time").asLong(-1);
+                long wall = run.path("wall_time").asLong(-1);
+                long budget = request.path("run_timeout").asLong();
+                boolean starved = wall >= budget && cpu >= 0 && cpu < budget * 0.8;
+                log.warn("Java timeout: wall_ms={} cpu_ms={} budget_ms={} low_cpu={}", wall, cpu, budget, starved);
+                return new Run(false, TIME_LIMIT, starved ? Outcome.UNAVAILABLE : Outcome.LIMIT);
+            }
             if (!passed && isCompilerFailure(run)) return new Run(false, studentCompilerFeedback(output(run)));
             return new Run(passed, passed ? "Решение прошло скрытые проверки" : studentRunFeedback(run));
         } catch (Exception e) {
@@ -481,7 +495,7 @@ class PistonCodeRunner {
         request.put("language", language.pistonLanguage);
         request.put("version", version);
         request.put("compile_timeout", compileTimeout);
-        request.put("run_timeout", runTimeout);
+        request.put("run_timeout", language == Language.JAVA && javaTimeout > 0 ? javaTimeout : runTimeout);
         request.put("compile_memory_limit", compileMemory);
         request.put("run_memory_limit", runMemory);
         return request;

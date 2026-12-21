@@ -214,6 +214,7 @@ class PistonCodeRunnerHttpTest {
       else if(source.contains("doesNotExist")) response="{\"compile\":null,\"run\":{\"code\":1,\"stderr\":\"Main.java:1: error: cannot find symbol\\n  doesNotExist();\\n  ^\\ncompilation failed\"}}";
       else if(source.contains("compileStageTimeout")) response="{\"compile\":{\"code\":null,\"status\":\"TO\",\"message\":\"Time limit exceeded (wall clock)\"}}";
       else if(source.contains("compileStageMemory")) response="{\"compile\":{\"code\":null,\"status\":\"RE\",\"message\":\"Memory limit exceeded\"}}";
+      else if(source.contains("lowCpu")) response="{\"run\":{\"status\":\"TO\",\"wall_time\":1050,\"cpu_time\":420}}";
       else if(source.contains("loopForever")) response="{\"compile\":null,\"run\":{\"code\":null,\"signal\":\"SIGKILL\",\"status\":\"TO\",\"message\":\"Time limit exceeded (wall clock)\"}}";
       else if(source.contains("useLotsMemory")) response="{\"compile\":null,\"run\":{\"code\":137,\"status\":\"RE\",\"stderr\":\"Killed\",\"message\":\"Exited with error status 137\"}}";
       else { cyrillicEscaped.set(source.contains("\\u0421\\u0443\\u043F\\u044C\\u044F\\u043D")&&source.contains("\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442")); response="{\"compile\":null,\"run\":{\"code\":1,\"stderr\":\"java.lang.AssertionError\"}}"; }
@@ -227,6 +228,8 @@ class PistonCodeRunnerHttpTest {
       assertFalse(wrongCyrillic.passed()); assertEquals("Неверный вывод программы.",wrongCyrillic.output()); assertTrue(cyrillicEscaped.get());
       var compiler=runner.run("public class Solution { static void doesNotExist() {} }",harness);
       assertFalse(compiler.passed()); assertTrue(compiler.output().startsWith("Ошибка компиляции Java:")); assertTrue(compiler.output().contains("cannot find symbol"));
+      assertEquals(PistonCodeRunner.Outcome.UNAVAILABLE,runner.run("public class Solution { static void lowCpu() {} }",harness).outcome());
+      assertEquals(PistonCodeRunner.Outcome.LIMIT,runner.run("public class Solution { static void loopForever() {} }",harness).outcome());
       assertEquals("Превышен лимит времени выполнения.",runner.run("public class Solution { static void compileStageTimeout() {} }",harness).output());
       assertEquals("Превышен лимит памяти.",runner.run("public class Solution { static void compileStageMemory() {} }",harness).output());
       assertEquals("Превышен лимит времени выполнения.",runner.run("public class Solution { static void loopForever() {} }",harness).output());
