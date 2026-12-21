@@ -65,3 +65,23 @@ def fails(exc, expr, msg):
 def checks(*parts):
     return ("try {\n" + PRE + "".join(parts)
             + '} catch (ReflectiveOperationException e) { need(false, "Опиши классы, конструкторы и методы с сигнатурами из условия"); }')
+
+
+def own_checked(name):
+    """Своё проверяемое исключение: class <name> extends Exception (не RuntimeException)."""
+    return need(f'cls("{name}") != null && Exception.class.isAssignableFrom(cls("{name}")) && !RuntimeException.class.isAssignableFrom(cls("{name}"))',
+                f"Создай после Solution своё проверяемое исключение: class {name} extends Exception")
+
+
+def throws_own(owner, method, types, exc):
+    return need(f'Arrays.asList(cls("{owner}").getDeclaredMethod("{method}", {types}).getExceptionTypes()).contains(cls("{exc}"))',
+                f"Метод {method} должен объявлять throws {exc}")
+
+
+def fails_own(exc, expr, msg):
+    return need(f'r.fails(cls("{exc}"), () -> {expr})', msg)
+
+
+def exc_class(name):
+    """Исходный код своего исключения с конструктором от сообщения."""
+    return f"class {name} extends Exception {{\n    {name}(String message) {{ super(message); }}\n}}"

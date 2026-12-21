@@ -142,9 +142,10 @@ public class Solution {
 1. После `Solution` объяви интерфейс `Ticket` с методом `int price(int count)`. Он возвращает стоимость `count` билетов одной покупки.
 2. Реализуй `Ticket` в классе `AdultTicket`: каждый взрослый билет стоит 350 рублей.
 3. Реализуй `Ticket` в классе `ChildTicket`: детский билет стоит 200 рублей. Если за раз купили 3 детских билета или больше, вычти из суммы покупки 100 рублей. Например, 2 билета стоят 400 рублей, а 3 — 500.
-4. Создай класс `Cashier` со статическим методом `static Ticket choose(String kind) throws Exception`. Для `"adult"` верни `AdultTicket`, для `"child"` — `ChildTicket`. Для любого другого вида брось `Exception` с сообщением `Unknown kind: <вид>`.
-5. В `main` для каждой покупки получи билет через `Cashier.choose` и прибавь стоимость покупки к выручке её вида в `TreeMap<String, Integer>`. Если `choose` бросил исключение, выведи его сообщение через `getMessage()`.
-6. После всех покупок выведи `<вид>: <выручка>` для каждого проданного вида в алфавитном порядке. Последней строкой выведи `Total: <общая выручка>`.
+4. Объяви своё проверяемое исключение `UnknownKindException` — наследника `Exception`. Его конструктор `UnknownKindException(String message)` передаёт сообщение в `super(message)`.
+5. Создай класс `Cashier` со статическим методом `static Ticket choose(String kind) throws UnknownKindException`. Для `"adult"` верни `AdultTicket`, для `"child"` — `ChildTicket`. Для любого другого вида брось `UnknownKindException` с сообщением `Unknown kind: <вид>`.
+6. В `main` для каждой покупки получи билет через `Cashier.choose` и прибавь стоимость покупки к выручке её вида в `TreeMap<String, Integer>`. Поймай `UnknownKindException` и выведи его сообщение через `getMessage()`.
+7. После всех покупок выведи `<вид>: <выручка>` для каждого проданного вида в алфавитном порядке. Последней строкой выведи `Total: <общая выручка>`.
 
 #### Пример
 
@@ -161,7 +162,7 @@ Total: 1550
 
 #### Подсказка
 
-`throws Exception` в заголовке метода обязывает вызывающий код поймать исключение в `try`/`catch`. TreeMap сам хранит ключи по алфавиту.
+`throws UnknownKindException` в заголовке метода обязывает вызывающий код поймать это исключение в `try`/`catch`. TreeMap сам хранит ключи по алфавиту.
 
 #### Эталонное решение
 
@@ -178,7 +179,7 @@ public class Solution {
             try {
                 Ticket ticket = Cashier.choose(kinds[i]);
                 revenue.put(kinds[i], revenue.getOrDefault(kinds[i], 0) + ticket.price(counts[i]));
-            } catch (Exception e) {
+            } catch (UnknownKindException e) {
                 System.out.println(e.getMessage());
             }
         }
@@ -206,11 +207,15 @@ class ChildTicket implements Ticket {
     }
 }
 
+class UnknownKindException extends Exception {
+    UnknownKindException(String message) { super(message); }
+}
+
 class Cashier {
-    static Ticket choose(String kind) throws Exception {
+    static Ticket choose(String kind) throws UnknownKindException {
         if (kind.equals("adult")) return new AdultTicket();
         if (kind.equals("child")) return new ChildTicket();
-        throw new Exception("Unknown kind: " + kind);
+        throw new UnknownKindException("Unknown kind: " + kind);
     }
 }
 ```
@@ -550,9 +555,10 @@ public class Solution {
 1. После `Solution` объяви интерфейс `Room` с методом `int nightPrice()` — стоимость одной ночи.
 2. Класс `StandardRoom` реализует `Room`. Конструктор `StandardRoom(int guests)` сохраняет число гостей в приватном поле. Ночь стоит 2500 рублей за первого гостя и ещё 500 за каждого следующего. Например, для 3 гостей ночь стоит 3500.
 3. Класс `SuiteRoom` реализует `Room`: ночь в люксе стоит 6000 рублей при любом числе гостей.
-4. Создай класс `Reception` со статическим методом `static int bill(Room room, int nights) throws Exception`. Если ночей меньше одной, брось `Exception` с сообщением `Bad nights`. Иначе верни цену ночи, умноженную на число ночей.
-5. В `main` для каждой брони создай номер нужного класса и вызови `Reception.bill`. Выведи `Booking <индекс>: <сумма>` и сохрани сумму в `ArrayList<Integer>`. При исключении выведи `Booking <индекс>: <сообщение исключения>`. Индексы считай с нуля.
-6. Число проверенных броней, верных и ошибочных, увеличивай в блоке `finally`. После всех броней выведи `Checked: <число>`. Последней строкой выведи `Max: <наибольшая сумма>`, а если верных броней не было — `No bills`.
+4. Объяви своё проверяемое исключение `BadNightsException` — наследника `Exception` с конструктором `BadNightsException(String message)`, который передаёт сообщение в `super(message)`.
+5. Создай класс `Reception` со статическим методом `static int bill(Room room, int nights) throws BadNightsException`. Если ночей меньше одной, брось `BadNightsException` с сообщением `Bad nights`. Иначе верни цену ночи, умноженную на число ночей.
+6. В `main` для каждой брони создай номер нужного класса и вызови `Reception.bill`. Выведи `Booking <индекс>: <сумма>` и сохрани сумму в `ArrayList<Integer>`. Если поймал `BadNightsException`, выведи `Booking <индекс>: <сообщение исключения>`. Индексы считай с нуля.
+7. Число проверенных броней, верных и ошибочных, увеличивай в блоке `finally`. После всех броней выведи `Checked: <число>`. Последней строкой выведи `Max: <наибольшая сумма>`, а если верных броней не было — `No bills`.
 
 #### Пример
 
@@ -593,7 +599,7 @@ public class Solution {
                 int sum = Reception.bill(room, nights[i]);
                 bills.add(sum);
                 System.out.println("Booking " + i + ": " + sum);
-            } catch (Exception e) {
+            } catch (BadNightsException e) {
                 System.out.println("Booking " + i + ": " + e.getMessage());
             } finally {
                 checked++;
@@ -625,9 +631,13 @@ class SuiteRoom implements Room {
     public int nightPrice() { return 6000; }
 }
 
+class BadNightsException extends Exception {
+    BadNightsException(String message) { super(message); }
+}
+
 class Reception {
-    static int bill(Room room, int nights) throws Exception {
-        if (nights <= 0) throw new Exception("Bad nights");
+    static int bill(Room room, int nights) throws BadNightsException {
+        if (nights <= 0) throw new BadNightsException("Bad nights");
         return room.nightPrice() * nights;
     }
 }
@@ -1343,13 +1353,13 @@ else:
 
 Обработай события турникетов и покажи баланс каждой транспортной карты.
 
-В `events` каждое событие — кортеж `(действие, номер карты, сумма)`. Действие `"top"` пополняет карту на сумму, `"ride"` — поездка, сумма у неё 0. Во множестве `students` перечислены номера студенческих карт. Все карты сначала пустые.
+В `events` каждое событие — кортеж `(действие, номер карты, сумма)`. Действие `"top"` пополняет карту на сумму, `"ride"` — поездка, сумма у неё 0. Во множестве `students` перечислены номера студенческих карт. Обычная карта появляется при первом пополнении, а поездка по карте, которой ещё нет, — ошибка. Все карты сначала пустые.
 
 В заготовке уже есть переменные `students` и `events`:
 
 ```python
 students = {"S2"}
-events = [("top", "A1", 120), ("ride", "A1", 0), ("ride", "S2", 0), ("top", "S2", 30), ("ride", "S2", 0), ("ride", "A1", 0), ("ride", "A1", 0)]
+events = [("top", "A1", 120), ("ride", "A1", 0), ("ride", "Z5", 0), ("ride", "S2", 0), ("top", "S2", 30), ("ride", "S2", 0), ("ride", "A1", 0), ("ride", "A1", 0)]
 ```
 
 Не меняй и не удаляй эти строки: при проверке в них подставят другие значения, и программа должна выдать правильный ответ и для них.
@@ -1359,9 +1369,10 @@ events = [("top", "A1", 120), ("ride", "A1", 0), ("ride", "S2", 0), ("top", "S2"
 1. Создай класс `Card` с атрибутом класса `fare = 50` — цена поездки. Объект хранит номер карты и баланс, сначала 0.
 2. Метод `price()` возвращает `Card.fare`. Метод `top_up(amount)` пополняет баланс. Метод `ride()` списывает `price()`, а если денег не хватает, бросает `ValueError` с сообщением `Card <номер>: not enough money` и баланс не меняет.
 3. Создай наследника `StudentCard`. Его `price()` вдвое меньше: `super().price() // 2`, то есть 25 рублей.
-4. Храни карты в словаре по номеру. Сначала создай `StudentCard` для каждого номера из `students`. Обычную `Card` создай при первом событии с номером, которого ещё нет в словаре, даже если это событие закончится ошибкой.
-5. Обработай события по порядку. После успешной поездки выведи `Card <номер>: ride, left <баланс>`. При ошибке выведи сообщение исключения. После пополнения ничего не выводи.
-6. Генератором списка собери строки `<номер>=<баланс>` для всех карт по возрастанию номера. Выведи `Balances: ` и эти строки через запятую с пробелом.
+4. Храни карты в словаре по номеру. Сначала создай `StudentCard` для каждого номера из `students`. Обычную `Card` создай при первом пополнении номера, которого ещё нет в словаре.
+5. Обработай события по порядку. Для поездки бери карту из словаря как `cards[number]`. Если такой карты нет, Python бросит `KeyError`: поймай его отдельным `except KeyError` и выведи `Card <номер>: unknown`.
+6. После успешной поездки выведи `Card <номер>: ride, left <баланс>`. Ошибку `ValueError` из `ride()` поймай в своём `except` и выведи её сообщение. После пополнения ничего не выводи.
+7. Генератором списка собери строки `<номер>=<баланс>` для всех карт по возрастанию номера. Выведи `Balances: ` и эти строки через запятую с пробелом.
 
 #### Пример
 
@@ -1369,6 +1380,7 @@ events = [("top", "A1", 120), ("ride", "A1", 0), ("ride", "S2", 0), ("top", "S2"
 
 ```text
 Card A1: ride, left 70
+Card Z5: unknown
 Card S2: not enough money
 Card S2: ride, left 5
 Card A1: ride, left 20
@@ -1386,7 +1398,7 @@ Balances: A1=20, S2=5
 
 ```python
 students = {"S2"}
-events = [("top", "A1", 120), ("ride", "A1", 0), ("ride", "S2", 0), ("top", "S2", 30), ("ride", "S2", 0), ("ride", "A1", 0), ("ride", "A1", 0)]
+events = [("top", "A1", 120), ("ride", "A1", 0), ("ride", "Z5", 0), ("ride", "S2", 0), ("top", "S2", 30), ("ride", "S2", 0), ("ride", "A1", 0), ("ride", "A1", 0)]
 class Card:
     fare = 50
 
@@ -1415,15 +1427,17 @@ cards = {}
 for number in students:
     cards[number] = StudentCard(number)
 for action, number, amount in events:
-    if number not in cards:
-        cards[number] = Card(number)
-    card = cards[number]
     try:
         if action == "top":
-            card.top_up(amount)
+            if number not in cards:
+                cards[number] = Card(number)
+            cards[number].top_up(amount)
         else:
+            card = cards[number]
             card.ride()
             print(f"Card {number}: ride, left {card.balance}")
+    except KeyError:
+        print(f"Card {number}: unknown")
     except ValueError as error:
         print(error)
 balances = [f"{number}={cards[number].balance}" for number in sorted(cards)]
@@ -1810,12 +1824,12 @@ print(f"Sold: {hall.sold}/{hall.seats}, revenue: {sum([cost for name, cost in re
 
 Подведи итоги смены на заправке: сколько продаж прошло успешно и сколько денег получено.
 
-На станции три вида мест: `"pump"` — колонка с бензином, `"premium"` — колонка с премиальным топливом, `"charger"` — зарядка для электромобилей. В `sales` каждая продажа — кортеж `(место, количество)`, количество в литрах или киловатт-часах.
+На станции три вида мест: `"pump"` — колонка с бензином, `"premium"` — колонка с премиальным топливом, `"charger"` — зарядка для электромобилей. В `sales` каждая продажа — кортеж `(место, количество)`, количество в литрах или киловатт-часах. Иногда оператор вводит место, которого на станции нет.
 
 В заготовке уже есть переменная `sales`:
 
 ```python
-sales = [("pump", 40), ("charger", 30), ("premium", 90), ("premium", 20), ("charger", 0)]
+sales = [("pump", 40), ("charger", 30), ("premium", 90), ("diesel", 10), ("premium", 20), ("charger", 0)]
 ```
 
 Не меняй и не удаляй эту строку: при проверке в неё подставят другие значения, и программа должна выдать правильный ответ и для них.
@@ -1825,8 +1839,9 @@ sales = [("pump", 40), ("charger", 30), ("premium", 90), ("premium", 20), ("char
 1. Создай класс `Pump` с атрибутом класса `price = 60`. Метод `cost(amount)` бросает `ValueError` с сообщением `Pump: bad amount <количество>`, если количество меньше 1 или больше 80. Иначе он возвращает `amount * self.price`.
 2. Создай наследника `PremiumPump` с атрибутом класса `price = 75`. Его `cost` на 50 рублей меньше результата `super().cost(amount)`. Ограничения и сообщение об ошибке у него те же, что у `Pump`.
 3. Создай класс `Charger` без наследования, но с методом `cost(amount)`. При количестве меньше 1 он бросает `ValueError` с сообщением `Charger: bad amount <количество>`, иначе возвращает `amount * 20 + 100`. Верхнего предела у зарядки нет.
-4. Положи по объекту в словарь по названию места. Для каждой продажи вызови `cost` у нужного объекта. В `try` считай успешные продажи и выручку, при ошибке выведи сообщение исключения.
-5. Все попытки, успешные и неудачные, считай в блоке `finally`. Выведи `Served: <успешных> of <попыток>` и `Total: <выручка>`.
+4. Положи по объекту в словарь по названию места. Для каждой продажи возьми объект как `stations[place]` и вызови у него `cost`. В `try` считай успешные продажи и выручку.
+5. Ошибки двух видов обработай отдельными блоками `except`. Если места нет в словаре, Python бросит `KeyError`: выведи `Unknown place: <место>`. Если `cost` бросил `ValueError`, выведи сообщение исключения.
+6. Все попытки, успешные и неудачные, считай в блоке `finally`. Выведи `Served: <успешных> of <попыток>` и `Total: <выручка>`.
 
 #### Пример
 
@@ -1834,8 +1849,9 @@ sales = [("pump", 40), ("charger", 30), ("premium", 90), ("premium", 20), ("char
 
 ```text
 Pump: bad amount 90
+Unknown place: diesel
 Charger: bad amount 0
-Served: 3 of 5
+Served: 3 of 6
 Total: 4550
 ```
 
@@ -1848,7 +1864,7 @@ Total: 4550
 #### Эталонное решение
 
 ```python
-sales = [("pump", 40), ("charger", 30), ("premium", 90), ("premium", 20), ("charger", 0)]
+sales = [("pump", 40), ("charger", 30), ("premium", 90), ("diesel", 10), ("premium", 20), ("charger", 0)]
 class Pump:
     price = 60
 
@@ -1880,6 +1896,8 @@ for place, amount in sales:
     try:
         total += stations[place].cost(amount)
         served += 1
+    except KeyError:
+        print(f"Unknown place: {place}")
     except ValueError as error:
         print(error)
     finally:

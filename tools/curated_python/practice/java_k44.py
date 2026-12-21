@@ -1,6 +1,6 @@
 """Тренировочный зачёт Java K44: задачи размера и вида зачёта — темы 1–44, с исключениями."""
 from attestation.java_k44 import task
-from java_oop_checks import exist, extends, private_field, declares, throws_decl, eq, fails, checks, need
+from java_oop_checks import exist, extends, private_field, declares, throws_decl, eq, fails, checks, need, own_checked, throws_own, fails_own
 
 TASKS = []
 
@@ -63,8 +63,12 @@ TASKS.append(task(
      ("экскурсия без входного билета", M1, C1.replace("return super.price() + 150;", "return 150;"))],
 ))
 
-# ───────── Банкомат: throws Exception, finally, наследник с лимитом ─────────
-C2 = '''class Atm {
+# ───────── Банкомат: своё исключение с throws, finally, наследник с лимитом ─────────
+C2 = '''class RefusedException extends Exception {
+    RefusedException(String message) { super(message); }
+}
+
+class Atm {
     private int cash;
 
     Atm(int cash) { this.cash = cash; }
@@ -73,10 +77,10 @@ C2 = '''class Atm {
 
     int limit() { return 5000; }
 
-    void give(int amount) throws Exception {
-        if (amount % 100 != 0) throw new Exception("Not a multiple of 100: " + amount);
-        if (amount > limit()) throw new Exception("Over limit: " + amount);
-        if (amount > cash) throw new Exception("No cash: " + amount);
+    void give(int amount) throws RefusedException {
+        if (amount % 100 != 0) throw new RefusedException("Not a multiple of 100: " + amount);
+        if (amount > limit()) throw new RefusedException("Over limit: " + amount);
+        if (amount > cash) throw new RefusedException("No cash: " + amount);
         cash -= amount;
     }
 }
@@ -95,7 +99,7 @@ for (int amount : requests) {
     try {
         atm.give(amount);
         System.out.println("Given: " + amount);
-    } catch (Exception e) {
+    } catch (RefusedException e) {
         System.out.println(e.getMessage());
     } finally {
         tries++;
@@ -111,18 +115,19 @@ TASKS.append(task(
     'Обработай запросы клиентов к банкомату по порядку и покажи, сколько денег в нём осталось.\n\nВ `cash` записан запас денег в банкомате, в `requests` — запрошенные суммы. `office` равно `true`, если банкомат стоит в офисе банка: там можно снять больше за один раз.',
     [
         'После `Solution` объяви класс `Atm` без `public`. Конструктор `Atm(int cash)` сохраняет запас денег в приватном поле. Добавь методы `int getCash()` и `int limit()`. Метод `limit()` возвращает 5000 — наибольшую сумму за один раз.',
-        'Метод `void give(int amount) throws Exception` проверяет запрос по порядку. Если сумма не кратна 100, брось `Exception` с сообщением `Not a multiple of 100: <сумма>`. Если она больше `limit()` — с сообщением `Over limit: <сумма>`. Если денег в банкомате меньше суммы — с сообщением `No cash: <сумма>`.',
+        'Объяви своё проверяемое исключение `RefusedException` — наследника `Exception` с конструктором `RefusedException(String message)`, который передаёт сообщение в `super(message)`.',
+        'Метод `void give(int amount) throws RefusedException` проверяет запрос по порядку. Если сумма не кратна 100, брось `RefusedException` с сообщением `Not a multiple of 100: <сумма>`. Если она больше `limit()` — с сообщением `Over limit: <сумма>`. Если денег в банкомате меньше суммы — с сообщением `No cash: <сумма>`.',
         'Если все проверки пройдены, `give` уменьшает запас на сумму запроса.',
         'Создай наследника `OfficeAtm` и переопредели `limit()` с `@Override`, чтобы он возвращал 20000.',
-        'В `main` создай банкомат нужного класса. Для каждого запроса выведи `Given: <сумма>` или сообщение исключения. Все запросы, успешные и отклонённые, считай в блоке `finally`.',
+        'В `main` создай банкомат нужного класса. Для каждого запроса выведи `Given: <сумма>`, а если поймал `RefusedException` — его сообщение. Все запросы, успешные и отклонённые, считай в блоке `finally`.',
         'Последней строкой выведи `Requests: <число запросов>, left: <остаток>`.',
     ],
-    "`throws Exception` в заголовке обязывает поймать исключение там, где метод вызывают.",
+    "`throws RefusedException` в заголовке обязывает поймать это исключение там, где метод вызывают.",
     M2, C2,
     checks(exist("Atm", "OfficeAtm"), extends("OfficeAtm", "Atm"), private_field("Atm"), declares("OfficeAtm", "limit"),
-           need('Arrays.asList(r.find(cls("Atm"), "give", I).getExceptionTypes()).contains(Exception.class)', "Метод give должен объявлять throws Exception"),
-           fails("Exception", 'r.call(r.make("Atm", I, 10000), "give", I, 6000)', "Обычный банкомат не выдаёт больше 5000 за раз"),
+           own_checked("RefusedException"), throws_own("Atm", "give", "int.class", "RefusedException"),
+           fails_own("RefusedException", 'r.call(r.make("Atm", I, 10000), "give", I, 6000)', "Обычный банкомат не выдаёт больше 5000 за раз"),
            eq('r.call(r.make("OfficeAtm", I, 0), "limit", NO)', 20000, "Лимит офисного банкомата — 20000")),
-    [("лимит не проверяется", M2, C2.replace('        if (amount > limit()) throw new Exception("Over limit: " + amount);\n', "")),
+    [("лимит не проверяется", M2, C2.replace('        if (amount > limit()) throw new RefusedException("Over limit: " + amount);\n', "")),
      ("считаются только выдачи", M2.replace("    } finally {\n        tries++;\n    }", "    }").replace('System.out.println("Given: " + amount);', 'System.out.println("Given: " + amount);\n        tries++;'))],
 ))

@@ -2,7 +2,7 @@
 
 Каждый сюжет требует своего класса с наследником (переопределение, в большинстве — super()), коллекции, генератора
 списка/словаря, f-строк и обработки исключений (try/except, raise); по сюжетам распределены атрибуты класса,
-property, finally, кортежи, множества, утиная типизация, методы строк. Структуры сюжетов различаются.
+property, finally, кортежи, множества, утиная типизация, методы строк; в двух сюжетах — отдельный except KeyError. Структуры сюжетов различаются.
 """
 from build import OutputTask
 
@@ -241,15 +241,17 @@ cards = {}
 for number in students:
     cards[number] = StudentCard(number)
 for action, number, amount in events:
-    if number not in cards:
-        cards[number] = Card(number)
-    card = cards[number]
     try:
         if action == "top":
-            card.top_up(amount)
+            if number not in cards:
+                cards[number] = Card(number)
+            cards[number].top_up(amount)
         else:
+            card = cards[number]
             card.ride()
             print(f"Card {number}: ride, left {card.balance}")
+    except KeyError:
+        print(f"Card {number}: unknown")
     except ValueError as error:
         print(error)
 balances = [f"{number}={cards[number].balance}" for number in sorted(cards)]
@@ -258,26 +260,29 @@ print("Balances: " + ", ".join(balances))
 TASKS.append(task(
     "py-zach52-transport", "Транспортные карты",
     ["students", "events"],
-    {"students": '{"S2"}', "events": '[("top", "A1", 120), ("ride", "A1", 0), ("ride", "S2", 0), ("top", "S2", 30), ("ride", "S2", 0), ("ride", "A1", 0), ("ride", "A1", 0)]'},
+    {"students": '{"S2"}', "events": '[("top", "A1", 120), ("ride", "A1", 0), ("ride", "Z5", 0), ("ride", "S2", 0), ("top", "S2", 30), ("ride", "S2", 0), ("ride", "A1", 0), ("ride", "A1", 0)]'},
     [{"students": '{"Q1"}', "events": "[]"}, {"students": '{"S1", "S9"}', "events": '[("ride", "S1", 0)]'},
      {"students": "set()", "events": '[("top", "B5", 50), ("ride", "B5", 0), ("ride", "B5", 0)]'},
-     {"students": '{"C3"}', "events": '[("top", "C3", 25), ("ride", "C3", 0), ("top", "D4", 10)]'}],
-    'Обработай события турникетов и покажи баланс каждой транспортной карты.\n\nВ `events` каждое событие — кортеж `(действие, номер карты, сумма)`. Действие `"top"` пополняет карту на сумму, `"ride"` — поездка, сумма у неё 0. Во множестве `students` перечислены номера студенческих карт. Все карты сначала пустые.',
+     {"students": '{"C3"}', "events": '[("top", "C3", 25), ("ride", "C3", 0), ("top", "D4", 10)]'},
+     {"students": "set()", "events": '[("ride", "N1", 0), ("top", "N1", 60), ("ride", "N1", 0)]'}],
+    'Обработай события турникетов и покажи баланс каждой транспортной карты.\n\nВ `events` каждое событие — кортеж `(действие, номер карты, сумма)`. Действие `"top"` пополняет карту на сумму, `"ride"` — поездка, сумма у неё 0. Во множестве `students` перечислены номера студенческих карт. Обычная карта появляется при первом пополнении, а поездка по карте, которой ещё нет, — ошибка. Все карты сначала пустые.',
     [
         'Создай класс `Card` с атрибутом класса `fare = 50` — цена поездки. Объект хранит номер карты и баланс, сначала 0.',
         'Метод `price()` возвращает `Card.fare`. Метод `top_up(amount)` пополняет баланс. Метод `ride()` списывает `price()`, а если денег не хватает, бросает `ValueError` с сообщением `Card <номер>: not enough money` и баланс не меняет.',
         'Создай наследника `StudentCard`. Его `price()` вдвое меньше: `super().price() // 2`, то есть 25 рублей.',
-        'Храни карты в словаре по номеру. Сначала создай `StudentCard` для каждого номера из `students`. Обычную `Card` создай при первом событии с номером, которого ещё нет в словаре, даже если это событие закончится ошибкой.',
-        'Обработай события по порядку. После успешной поездки выведи `Card <номер>: ride, left <баланс>`. При ошибке выведи сообщение исключения. После пополнения ничего не выводи.',
+        'Храни карты в словаре по номеру. Сначала создай `StudentCard` для каждого номера из `students`. Обычную `Card` создай при первом пополнении номера, которого ещё нет в словаре.',
+        'Обработай события по порядку. Для поездки бери карту из словаря как `cards[number]`. Если такой карты нет, Python бросит `KeyError`: поймай его отдельным `except KeyError` и выведи `Card <номер>: unknown`.',
+        'После успешной поездки выведи `Card <номер>: ride, left <баланс>`. Ошибку `ValueError` из `ride()` поймай в своём `except` и выведи её сообщение. После пополнения ничего не выводи.',
         'Генератором списка собери строки `<номер>=<баланс>` для всех карт по возрастанию номера. Выведи `Balances: ` и эти строки через запятую с пробелом.',
     ],
     "`sorted(cards)` перебирает ключи словаря по алфавиту, а `\", \".join(...)` склеивает список строк.",
     S4,
     [("студенческая карта по полному тарифу", S4.replace("return super().price() // 2", "return super().price()")),
      ("поездка в долг", S4.replace("if self.balance < self.price():", "if self.balance < 0:")),
-     ("балансы без сортировки", S4.replace("for number in sorted(cards)]", "for number in cards]"))],
+     ("балансы без сортировки", S4.replace("for number in sorted(cards)]", "for number in cards]")),
+     ("неизвестная карта создаётся при поездке", S4.replace("            card = cards[number]\n", "            if number not in cards:\n                cards[number] = Card(number)\n            card = cards[number]\n"))],
     [INHERIT, ("re:super\\(\\)", "В наследнике вызови метод родителя через super()."), ("ListComp", "Собери строки балансов генератором списка."),
-     ("classattr:Card:fare", "Запиши fare непосредственно в теле класса Card.")],
+     ("classattr:Card:fare", "Запиши fare непосредственно в теле класса Card."), ("re:except\\s+KeyError", "Неизвестную карту обработай отдельным except KeyError.")],
 ))
 
 # ───────── 5. Олимпиада: утиная типизация проверяющих, разбор строки, множество оценок ─────────
@@ -585,6 +590,8 @@ for place, amount in sales:
     try:
         total += stations[place].cost(amount)
         served += 1
+    except KeyError:
+        print(f"Unknown place: {place}")
     except ValueError as error:
         print(error)
     finally:
@@ -595,24 +602,28 @@ print(f"Total: {total}")
 TASKS.append(task(
     "py-zach52-fuel", "Заправочная станция",
     ["sales"],
-    {"sales": '[("pump", 40), ("charger", 30), ("premium", 90), ("premium", 20), ("charger", 0)]'},
+    {"sales": '[("pump", 40), ("charger", 30), ("premium", 90), ("diesel", 10), ("premium", 20), ("charger", 0)]'},
     [{"sales": "[]"}, {"sales": '[("pump", 80), ("pump", 81)]'},
-     {"sales": '[("charger", 1), ("premium", 1)]'}, {"sales": '[("pump", -5), ("charger", -1)]'}],
-    'Подведи итоги смены на заправке: сколько продаж прошло успешно и сколько денег получено.\n\nНа станции три вида мест: `"pump"` — колонка с бензином, `"premium"` — колонка с премиальным топливом, `"charger"` — зарядка для электромобилей. В `sales` каждая продажа — кортеж `(место, количество)`, количество в литрах или киловатт-часах.',
+     {"sales": '[("charger", 1), ("premium", 1)]'}, {"sales": '[("pump", -5), ("charger", -1)]'},
+     {"sales": '[("gas", 5), ("pump", 1)]'}],
+    'Подведи итоги смены на заправке: сколько продаж прошло успешно и сколько денег получено.\n\nНа станции три вида мест: `"pump"` — колонка с бензином, `"premium"` — колонка с премиальным топливом, `"charger"` — зарядка для электромобилей. В `sales` каждая продажа — кортеж `(место, количество)`, количество в литрах или киловатт-часах. Иногда оператор вводит место, которого на станции нет.',
     [
         'Создай класс `Pump` с атрибутом класса `price = 60`. Метод `cost(amount)` бросает `ValueError` с сообщением `Pump: bad amount <количество>`, если количество меньше 1 или больше 80. Иначе он возвращает `amount * self.price`.',
         'Создай наследника `PremiumPump` с атрибутом класса `price = 75`. Его `cost` на 50 рублей меньше результата `super().cost(amount)`. Ограничения и сообщение об ошибке у него те же, что у `Pump`.',
         'Создай класс `Charger` без наследования, но с методом `cost(amount)`. При количестве меньше 1 он бросает `ValueError` с сообщением `Charger: bad amount <количество>`, иначе возвращает `amount * 20 + 100`. Верхнего предела у зарядки нет.',
-        'Положи по объекту в словарь по названию места. Для каждой продажи вызови `cost` у нужного объекта. В `try` считай успешные продажи и выручку, при ошибке выведи сообщение исключения.',
+        'Положи по объекту в словарь по названию места. Для каждой продажи возьми объект как `stations[place]` и вызови у него `cost`. В `try` считай успешные продажи и выручку.',
+        'Ошибки двух видов обработай отдельными блоками `except`. Если места нет в словаре, Python бросит `KeyError`: выведи `Unknown place: <место>`. Если `cost` бросил `ValueError`, выведи сообщение исключения.',
         'Все попытки, успешные и неудачные, считай в блоке `finally`. Выведи `Served: <успешных> of <попыток>` и `Total: <выручка>`.',
     ],
     "Коду в цикле неважно, колонка перед ним или зарядка, — он только вызывает `cost`. `self.price` у премиальной колонки найдёт её собственный атрибут класса.",
     S9,
     [("премиальная колонка по обычной цене", S9.replace("class PremiumPump(Pump):\n    price = 75\n", "class PremiumPump(Pump):\n")),
      ("80 литров не принимаются", S9.replace("amount > 80", "amount >= 80")),
-     ("попытки считаются только успешные", S9.replace("    finally:\n        attempts += 1\n", "").replace("        served += 1\n", "        served += 1\n        attempts += 1\n"))],
+     ("попытки считаются только успешные", S9.replace("    finally:\n        attempts += 1\n", "").replace("        served += 1\n", "        served += 1\n        attempts += 1\n")),
+     ("неизвестное место считается колонкой", S9.replace("stations[place].cost(amount)", "stations.get(place, stations[\"pump\"]).cost(amount)"))],
     [INHERIT, ("re:super\\(\\)", "В наследнике вызови метод родителя через super()."),
-     ("classattr:Pump:price", "Запиши price непосредственно в теле класса Pump."), ("classattr:PremiumPump:price", "Запиши price непосредственно в теле класса PremiumPump.")],
+     ("classattr:Pump:price", "Запиши price непосредственно в теле класса Pump."), ("classattr:PremiumPump:price", "Запиши price непосредственно в теле класса PremiumPump."),
+     ("re:except\\s+KeyError", "Неизвестное место обработай отдельным except KeyError.")],
     constructs=("class", "for", "try", "finally"),
 ))
 

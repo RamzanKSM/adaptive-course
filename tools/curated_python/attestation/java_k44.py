@@ -1,4 +1,4 @@
-"""Зачёт Java K44: одна задача по всему курсу (темы 1–44, до throw/throws).
+"""Зачёт Java K44: одна задача по всему курсу (темы 1–44, до throw/throws; в части сюжетов — своё проверяемое исключение).
 
 Каждый сюжет требует своих классов с приватными полями и конструктором, наследования или интерфейса с
 переопределением, коллекции, цикла с условиями и обработки исключений (try/catch, throw; в части сюжетов — finally,
@@ -7,6 +7,7 @@ throws). Структуры сюжетов различаются, чтобы с
 from java_tasks import JavaOutputTask
 
 from java_oop_checks import PRE, need, exist, extends, implements, private_field, static_int, declares, throws_decl, eq, fails, checks  # noqa: F401
+from java_oop_checks import own_checked, throws_own, fails_own
 
 
 def task(slug, title, given, data, hidden, intro, steps, hint, solution, classes, check, wrong, reset=""):
@@ -99,11 +100,15 @@ class ChildTicket implements Ticket {
     }
 }
 
+class UnknownKindException extends Exception {
+    UnknownKindException(String message) { super(message); }
+}
+
 class Cashier {
-    static Ticket choose(String kind) throws Exception {
+    static Ticket choose(String kind) throws UnknownKindException {
         if (kind.equals("adult")) return new AdultTicket();
         if (kind.equals("child")) return new ChildTicket();
-        throw new Exception("Unknown kind: " + kind);
+        throw new UnknownKindException("Unknown kind: " + kind);
     }
 }'''
 M2 = '''Map<String, Integer> revenue = new TreeMap<>();
@@ -111,7 +116,7 @@ for (int i = 0; i < kinds.length; i++) {
     try {
         Ticket ticket = Cashier.choose(kinds[i]);
         revenue.put(kinds[i], revenue.getOrDefault(kinds[i], 0) + ticket.price(counts[i]));
-    } catch (Exception e) {
+    } catch (UnknownKindException e) {
         System.out.println(e.getMessage());
     }
 }
@@ -132,21 +137,22 @@ TASKS.append(task(
         'После `Solution` объяви интерфейс `Ticket` с методом `int price(int count)`. Он возвращает стоимость `count` билетов одной покупки.',
         'Реализуй `Ticket` в классе `AdultTicket`: каждый взрослый билет стоит 350 рублей.',
         'Реализуй `Ticket` в классе `ChildTicket`: детский билет стоит 200 рублей. Если за раз купили 3 детских билета или больше, вычти из суммы покупки 100 рублей. Например, 2 билета стоят 400 рублей, а 3 — 500.',
-        'Создай класс `Cashier` со статическим методом `static Ticket choose(String kind) throws Exception`. Для `"adult"` верни `AdultTicket`, для `"child"` — `ChildTicket`. Для любого другого вида брось `Exception` с сообщением `Unknown kind: <вид>`.',
-        'В `main` для каждой покупки получи билет через `Cashier.choose` и прибавь стоимость покупки к выручке её вида в `TreeMap<String, Integer>`. Если `choose` бросил исключение, выведи его сообщение через `getMessage()`.',
+        'Объяви своё проверяемое исключение `UnknownKindException` — наследника `Exception`. Его конструктор `UnknownKindException(String message)` передаёт сообщение в `super(message)`.',
+        'Создай класс `Cashier` со статическим методом `static Ticket choose(String kind) throws UnknownKindException`. Для `"adult"` верни `AdultTicket`, для `"child"` — `ChildTicket`. Для любого другого вида брось `UnknownKindException` с сообщением `Unknown kind: <вид>`.',
+        'В `main` для каждой покупки получи билет через `Cashier.choose` и прибавь стоимость покупки к выручке её вида в `TreeMap<String, Integer>`. Поймай `UnknownKindException` и выведи его сообщение через `getMessage()`.',
         'После всех покупок выведи `<вид>: <выручка>` для каждого проданного вида в алфавитном порядке. Последней строкой выведи `Total: <общая выручка>`.',
     ],
-    "`throws Exception` в заголовке метода обязывает вызывающий код поймать исключение в `try`/`catch`. TreeMap сам хранит ключи по алфавиту.",
+    "`throws UnknownKindException` в заголовке метода обязывает вызывающий код поймать это исключение в `try`/`catch`. TreeMap сам хранит ключи по алфавиту.",
     M2, C2,
     checks(exist("Ticket", "AdultTicket", "ChildTicket", "Cashier"), implements("AdultTicket", "Ticket"), implements("ChildTicket", "Ticket"),
-           throws_decl("Cashier", "choose", "String.class"),
-           fails("Exception", 'r.stat("Cashier", "choose", S, "free")', "Для неизвестного вида choose должен бросать Exception"),
+           own_checked("UnknownKindException"), throws_own("Cashier", "choose", "String.class", "UnknownKindException"),
+           fails_own("UnknownKindException", 'r.stat("Cashier", "choose", S, "free")', "Для неизвестного вида choose должен бросать UnknownKindException"),
            eq('r.call(r.make("AdultTicket", NO), "price", I, 2)', 700, "Проверь стоимость взрослых билетов"),
            eq('r.call(r.make("ChildTicket", NO), "price", I, 2)', 400, "Проверь стоимость детских билетов"),
            eq('r.call(r.make("ChildTicket", NO), "price", I, 3)', 500, "Проверь скидку на детские билеты от трёх штук")),
     [("скидка только больше чем на 3 билета", M2, C2.replace("count >= 3", "count > 3")),
      ("выручка без сортировки по видам", M2.replace("new TreeMap<>()", "new LinkedHashMap<>()")),
-     ("неизвестный вид считается взрослым", M2, C2.replace('throw new Exception("Unknown kind: " + kind);', 'return new AdultTicket();'))],
+     ("неизвестный вид считается взрослым", M2, C2.replace('throw new UnknownKindException("Unknown kind: " + kind);', 'return new AdultTicket();'))],
 ))
 
 # ───────── 3. Банковский счёт: переопределение лимита, finally ─────────
@@ -360,9 +366,13 @@ class SuiteRoom implements Room {
     public int nightPrice() { return 6000; }
 }
 
+class BadNightsException extends Exception {
+    BadNightsException(String message) { super(message); }
+}
+
 class Reception {
-    static int bill(Room room, int nights) throws Exception {
-        if (nights <= 0) throw new Exception("Bad nights");
+    static int bill(Room room, int nights) throws BadNightsException {
+        if (nights <= 0) throw new BadNightsException("Bad nights");
         return room.nightPrice() * nights;
     }
 }'''
@@ -376,7 +386,7 @@ for (int i = 0; i < rooms.length; i++) {
         int sum = Reception.bill(room, nights[i]);
         bills.add(sum);
         System.out.println("Booking " + i + ": " + sum);
-    } catch (Exception e) {
+    } catch (BadNightsException e) {
         System.out.println("Booking " + i + ": " + e.getMessage());
     } finally {
         checked++;
@@ -402,18 +412,19 @@ TASKS.append(task(
         'После `Solution` объяви интерфейс `Room` с методом `int nightPrice()` — стоимость одной ночи.',
         'Класс `StandardRoom` реализует `Room`. Конструктор `StandardRoom(int guests)` сохраняет число гостей в приватном поле. Ночь стоит 2500 рублей за первого гостя и ещё 500 за каждого следующего. Например, для 3 гостей ночь стоит 3500.',
         'Класс `SuiteRoom` реализует `Room`: ночь в люксе стоит 6000 рублей при любом числе гостей.',
-        'Создай класс `Reception` со статическим методом `static int bill(Room room, int nights) throws Exception`. Если ночей меньше одной, брось `Exception` с сообщением `Bad nights`. Иначе верни цену ночи, умноженную на число ночей.',
-        'В `main` для каждой брони создай номер нужного класса и вызови `Reception.bill`. Выведи `Booking <индекс>: <сумма>` и сохрани сумму в `ArrayList<Integer>`. При исключении выведи `Booking <индекс>: <сообщение исключения>`. Индексы считай с нуля.',
+        'Объяви своё проверяемое исключение `BadNightsException` — наследника `Exception` с конструктором `BadNightsException(String message)`, который передаёт сообщение в `super(message)`.',
+        'Создай класс `Reception` со статическим методом `static int bill(Room room, int nights) throws BadNightsException`. Если ночей меньше одной, брось `BadNightsException` с сообщением `Bad nights`. Иначе верни цену ночи, умноженную на число ночей.',
+        'В `main` для каждой брони создай номер нужного класса и вызови `Reception.bill`. Выведи `Booking <индекс>: <сумма>` и сохрани сумму в `ArrayList<Integer>`. Если поймал `BadNightsException`, выведи `Booking <индекс>: <сообщение исключения>`. Индексы считай с нуля.',
         'Число проверенных броней, верных и ошибочных, увеличивай в блоке `finally`. После всех броней выведи `Checked: <число>`. Последней строкой выведи `Max: <наибольшая сумма>`, а если верных броней не было — `No bills`.',
     ],
     "Метод `bill` работает с любым номером через интерфейс `Room` и не знает, люкс это или стандартный номер.",
     M6, C6,
     checks(exist("Room", "StandardRoom", "SuiteRoom", "Reception"), implements("StandardRoom", "Room"), implements("SuiteRoom", "Room"),
-           private_field("StandardRoom"), throws_decl("Reception", "bill", 'cls("Room"), int.class'),
+           private_field("StandardRoom"), own_checked("BadNightsException"), throws_own("Reception", "bill", 'cls("Room"), int.class', "BadNightsException"),
            eq('r.call(r.make("StandardRoom", I, 1), "nightPrice", NO)', 2500, "Проверь цену стандартного номера на одного гостя"),
            eq('r.call(r.make("StandardRoom", I, 4), "nightPrice", NO)', 4000, "Проверь доплату за гостей в стандартном номере"),
            eq('r.call(r.make("SuiteRoom", NO), "nightPrice", NO)', 6000, "Люкс стоит 6000 за ночь"),
-           fails("Exception", 'r.stat("Reception", "bill", new Class<?>[]{cls("Room"), int.class}, r.make("SuiteRoom", NO), 0)', "При нуле ночей bill должен бросать Exception")),
+           fails_own("BadNightsException", 'r.stat("Reception", "bill", new Class<?>[]{cls("Room"), int.class}, r.make("SuiteRoom", NO), 0)', "При нуле ночей bill должен бросать BadNightsException")),
     [("доплата за всех гостей", M6, C6.replace("(guests - 1) * 500", "guests * 500")),
      ("ноль ночей считается верным", M6, C6.replace("nights <= 0", "nights < 0")),
      ("проверенными считаются только верные брони", M6.replace("    } finally {\n        checked++;\n    }", "    }").replace("bills.add(sum);", "bills.add(sum);\n        checked++;"))],
