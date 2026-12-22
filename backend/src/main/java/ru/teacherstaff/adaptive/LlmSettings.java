@@ -16,7 +16,8 @@ import java.util.function.Function;
  *   <li>whether students in hard mode may use the assistant;</li>
  *   <li>whether answers and reasoning are written to the log: for generation and, separately, for chat (which
  *       contains students' messages and code);</li>
- *   <li>rate limits, independent of each other: assistant (chat) messages per student per hour and per day;
+ *   <li>rate limits, independent of each other: assistant (chat) messages per student per hour (spread evenly: one
+ *       message per 3600 / limit seconds, unused ones don't pile up) and per day;
  *       course-wide generations per hour of tasks (incl. repairs) and, separately, of explanations (lectures). The whole
  *       course. 0 means no limit. Usage is counted from llm_calls, so limits survive restarts.</li>
  * </ul>
@@ -233,13 +234,23 @@ class LlmSettings {
         int hourLimit = limit("chatPerHour"), dayLimit = limit("chatPerDay");
         int hourUsed = count("select count(*) from llm_calls where user_id=? and purpose='CHAT' and created_at>=datetime('now','-1 hour')", userId);
         int dayUsed = count("select count(*) from llm_calls where user_id=? and purpose='CHAT' and created_at>=datetime('now','-1 day')", userId);
-        long retry = 0;
-        // Rolling windows: the wait ends when the oldest call that still counts leaves the window.
-        if (hourLimit > 0 && hourUsed >= hourLimit)
-            retry = Math.max(retry, secondsUntilFree(userId, "-1 hour", hourLimit, 3600));
+        long interval = chatInterval(hourLimit), retry = 0;
+        // The hourly limit is spread evenly over the hour: one message per interval after the last one; unused ones don't pile up.
+        if (interval > 0) {
+            Long age = db.queryForObject("select cast(strftime('%s','now') - strftime('%s', max(created_at)) as integer) from llm_calls where user_id=? and purpose='CHAT'", Long.class, userId);
+            if (age != null && age < interval) retry = interval - age;
+        }
+        // Rolling day window: the wait ends when the oldest call that still counts leaves the window.
         if (dayLimit > 0 && dayUsed >= dayLimit)
             retry = Math.max(retry, secondsUntilFree(userId, "-1 day", dayLimit, 86_400));
-        return new ChatQuota(hourUsed, hourLimit, dayUsed, dayLimit, retry);
+        return new ChatQuota(hourUsed, hourLimit, dayUsed, dayLimit, interval, retry);
+    }
+
+    /**
+     * Seconds between a student's assistant messages: 3600 / the hourly limit, rounded up (15 → 4 min); 0 — no limit.
+     */
+    static long chatInterval(int hourLimit) {
+        return hourLimit <= 0 ? 0 : (3600L + hourLimit - 1) / hourLimit;
     }
 
     private long secondsUntilFree(long userId, String window, int limit, long windowSeconds) {
@@ -299,7 +310,7 @@ class LlmSettings {
     /**
      * How much of the student's chat allowance is used; retryAfterSeconds is set only when a limit is reached.
      */
-    record ChatQuota(int hourUsed, int hourLimit, int dayUsed, int dayLimit, long retryAfterSeconds) {
+    record ChatQuota(int hourUsed, int hourLimit, int dayUsed, int dayLimit, long intervalSeconds, long retryAfterSeconds) {
         boolean allowed() {
             return retryAfterSeconds == 0;
         }
@@ -310,6 +321,7 @@ class LlmSettings {
             m.put("hourLimit", hourLimit);
             m.put("dayUsed", dayUsed);
             m.put("dayLimit", dayLimit);
+            m.put("intervalSeconds", intervalSeconds);
             m.put("retryAfterSeconds", retryAfterSeconds);
             return m;
         }

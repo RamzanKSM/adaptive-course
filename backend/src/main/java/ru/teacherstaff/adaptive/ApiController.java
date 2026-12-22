@@ -240,10 +240,18 @@ public class ApiController {
     }
 
     private static String rateLimitMessage(LlmSettings.ChatQuota q) {
-        long minutes = Math.max(1, (q.retryAfterSeconds() + 59) / 60);
-        String wait = minutes < 60 ? minutes + " мин." : (minutes + 59) / 60 + " ч.";
-        String which = q.hourLimit() > 0 && q.hourUsed() >= q.hourLimit() ? q.hourLimit() + " в час" : q.dayLimit() + " в сутки";
-        return "Лимит сообщений помощнику — " + which + ". Следующее сообщение можно отправить через " + wait;
+        if (q.dayLimit() > 0 && q.dayUsed() >= q.dayLimit()) {
+            long minutes = Math.max(1, (q.retryAfterSeconds() + 59) / 60);
+            String wait = minutes < 60 ? minutes + " мин." : (minutes + 59) / 60 + " ч.";
+            return "Лимит сообщений помощнику — " + q.dayLimit() + " в сутки. Следующее сообщение можно отправить через " + wait;
+        }
+        return "Помощнику можно писать раз в " + duration(q.intervalSeconds()) + ". Следующее сообщение можно отправить через " + duration(q.retryAfterSeconds()) + ".";
+    }
+
+    /** 240 → «4 мин», 200 → «3 мин 20 с», 40 → «40 с». */
+    private static String duration(long seconds) {
+        long m = seconds / 60, s = seconds % 60;
+        return m == 0 ? s + " с" : s == 0 ? m + " мин" : m + " мин " + s + " с";
     }
 
     static int iterationTasks(int completedIterations) {
@@ -1343,7 +1351,7 @@ public class ApiController {
             return ResponseEntity.status(503).body(Map.of("error", "LLM_UNAVAILABLE", "message", translations.text("В hard mode помощник отключён — разбирайся сам", "system-error", List.of()), "llm", chatState.asMap()));
         var quota = llmSettings.chatQuota(u);
         if (!quota.allowed()) {
-            log.info("Chat message of student {} rejected by rate limit (hour {}/{}, day {}/{})", u, quota.hourUsed(), quota.hourLimit(), quota.dayUsed(), quota.dayLimit());
+            log.info("Chat message of student {} rejected by rate limit (interval {} s, wait {} s, day {}/{})", u, quota.intervalSeconds(), quota.retryAfterSeconds(), quota.dayUsed(), quota.dayLimit());
             return ResponseEntity.status(429).header("Retry-After", String.valueOf(quota.retryAfterSeconds())).body(Map.of("error", "LLM_RATE_LIMITED", "message", translations.text(rateLimitMessage(quota), "system-error", List.of()), "quota", quota.view()));
         }
         Long chatTask = solvedTask != null ? solvedTask : current == null ? null : ((Number) current.get("id")).longValue();

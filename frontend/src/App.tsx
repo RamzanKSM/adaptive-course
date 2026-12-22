@@ -1078,7 +1078,9 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text, true) } }
   const unavailable = status && !status.available ? humanize(status.reason) || tr(currentLocale(), "Помощник временно недоступен.", "L’assistant est temporairement indisponible.", "المساعد غير متاح مؤقتاً.") : ''
   const limited = !!quota?.retryAfterSeconds
-  const left = quota?.hourLimit ? Math.max(0, quota.hourLimit - quota.hourUsed) : null
+  // The hourly limit is spread evenly (15 an hour → one message every 4 minutes); the day limit is a separate cap.
+  const dayLimited = limited && quota!.dayLimit > 0 && quota!.dayUsed >= quota!.dayLimit
+  const nextAt = useMemo(() => quota?.retryAfterSeconds ? Date.now() + quota.retryAfterSeconds * 1000 : null, [quota])
   const locked = lockedUntil != null
   function askForHelp() {
     const previous = previousHelpRequest.current
@@ -1104,12 +1106,12 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
       {taskId !== undefined && <p className="chat-code-note"><Icon name="code" size={13} /> {uiText("Помощник видит текущий код из редактора")}</p>}
       {taskId !== undefined && <button type="button" className="ghost small-button" disabled={sending || limited || !status?.available} onClick={askForHelp}><Icon name="sparkle" size={15} /> {tr(currentLocale(), 'Попросить помощь', 'Demander de l’aide', 'أطلب مساعدة')}</button>}
       <div className="composer-row">
-        <textarea ref={composer} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder={limited ? tr(currentLocale(), 'Лимит сообщений исчерпан', 'Limite de messages atteinte', 'وصلت حد الرسائل') : tr(currentLocale(), 'Опиши, где возникло затруднение…', 'Décris ce qui te pose problème…', 'اشرح وين واجهتك الصعوبة…')} aria-label={tr(currentLocale(), 'Ваш вопрос учебному помощнику', 'Votre question à l’assistant', 'سؤالك للمساعد')} rows={2} disabled={limited} />
+        <textarea ref={composer} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder={dayLimited ? tr(currentLocale(), 'Лимит сообщений исчерпан', 'Limite de messages atteinte', 'وصلت حد الرسائل') : limited ? tr(currentLocale(), 'Следующее сообщение — чуть позже', 'Prochain message un peu plus tard', 'الرسالة الجاية بعد شوية') : tr(currentLocale(), 'Опиши, где возникло затруднение…', 'Décris ce qui te pose problème…', 'اشرح وين واجهتك الصعوبة…')} aria-label={tr(currentLocale(), 'Ваш вопрос учебному помощнику', 'Votre question à l’assistant', 'سؤالك للمساعد')} rows={2} disabled={limited} />
         <button className="primary icon-only" disabled={sending || !text.trim() || limited} aria-label={uiText("Отправить")} title={uiText("Отправить (Ctrl+Enter)")}>{sending ? <Spinner /> : <Icon name="send" />}</button>
       </div>
       {held ? <p className="quota-note limited" role="status">{held}</p>
-        : limited ? <p className="quota-note limited">{uiText("Лимит сообщений помощнику исчерпан. Снова можно через")} {Math.max(1, Math.ceil(quota!.retryAfterSeconds / 60))} {uiText("мин. — а пока перечитай объяснение или спроси преподавателя.")}</p>
-        : left !== null && left <= 5 && <p className="quota-note">{uiText("Осталось сообщений в этот час:")} {left} {uiText("из")} {quota!.hourLimit}</p>}
+        : dayLimited ? <p className="quota-note limited">{uiText("Лимит сообщений помощнику исчерпан. Снова можно через")} {Math.max(1, Math.ceil(quota!.retryAfterSeconds / 60))} {uiText("мин. — а пока перечитай объяснение или спроси преподавателя.")}</p>
+        : limited && nextAt !== null && <p className="quota-note" role="status">{tr(currentLocale(), 'Следующее сообщение — через', 'Prochain message dans', 'الرسالة الجاية بعد')} <ChatWait until={nextAt} /> · {tr(currentLocale(), `помощнику можно писать раз в ${Math.round(quota!.intervalSeconds / 60) || 1} мин.`, `un message toutes les ${Math.round(quota!.intervalSeconds / 60) || 1} min`, `رسالة كل ${Math.round(quota!.intervalSeconds / 60) || 1} دقيقة`)}</p>}
     </form>}
   </aside>
 }
@@ -1284,6 +1286,11 @@ const practiceToast = (p: Practice) => {
 }
 
 /** «07:32» counting down to `endsAt` (client clock); red in the last minute. */
+/** Time left until the next assistant message, m:ss. */
+function ChatWait({ until }: { until: number }) {
+  return <b className="tabular" role="timer" aria-live="off">{clock(until - useNow(500))}</b>
+}
+
 function PracticeClock({ endsAt }: { endsAt: number }) {
   const left = endsAt - useNow(250)
   return <b className={`practice-clock tabular ${left < 60_000 ? 'low' : ''}`} role="timer" aria-live="off">{clock(left).padStart(5, '0')}</b>
