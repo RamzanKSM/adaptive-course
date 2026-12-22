@@ -262,7 +262,7 @@ public class ApiController {
 
     @PostMapping("/auth/login")
     public Map<String, Object> login(@RequestBody Map<String, String> body, HttpServletResponse response) {
-        var rows = db.queryForList("select id,login,password_hash,role,display_name,llm_enabled,hard_mode_allowed,hard_mode_on from users where login=?", body.get("login"));
+        var rows = db.queryForList("select id,login,password_hash,role,display_name,llm_enabled,hard_mode_allowed,hard_mode_on,ui_locale from users where login=?", body.get("login"));
         if (rows.isEmpty() || !passwords.matches(body.getOrDefault("password", ""), (String) rows.getFirst().get("password_hash")))
             throw bad("INVALID_CREDENTIALS", "Неверный логин или пароль");
         var u = rows.getFirst();
@@ -476,7 +476,10 @@ public class ApiController {
                 Long lessonId = open == null ? null : ((Number) open.get("id")).longValue();
                 var retake = lessonId == null ? null : retakes.active(lessonId);
                 var practice = lessonId == null ? null : practices.active(lessonId);
-                return withPractice(userId, lang, withRetake(userId, lang, nextLocked(userId, lang), retake), practice);
+                var response = withPractice(userId, lang, withRetake(userId, lang, nextLocked(userId, lang), retake), practice);
+                if (response.get("lesson") instanceof Map<?, ?> lesson && lesson.get("id") instanceof Number id)
+                    response.put("lessonTasks", LessonOutline.tasks(db, translations, id.longValue()));
+                return response;
             } finally {
                 preparing.remove(key);
                 touch(userId, lang);
@@ -2004,6 +2007,17 @@ public class ApiController {
     }
 
     /**
+     * The interface language of the signed-in user, student or teacher. A student's board tests and attestations come in it too (AuthFilter).
+     */
+    @PatchMapping("/me/locale")
+    public Map<String, Object> myLocale(@RequestBody Map<String, Object> b, HttpServletRequest r) {
+        if (!(b.get("locale") instanceof String locale) || !Set.of("ru", "fr", "ar-SD").contains(locale))
+            throw bad("LOCALE_UNKNOWN", "Такого языка интерфейса нет");
+        db.update("update users set ui_locale=? where id=?", locale, user(r).get("id"));
+        return Map.of("uiLocale", locale);
+    }
+
+    /**
      * The student's own switch. The current task of the open lesson follows the mode: a task of the other mode is taken out
      * of the lesson (its attempts stay in history) and the next one is chosen for the new mode; a redo the teacher asked for stays.
      */
@@ -2352,6 +2366,7 @@ public class ApiController {
     private Map<String, Object> viewUser(Map<String, Object> u) {
         boolean allowed = u.get("hard_mode_allowed") instanceof Number a && a.intValue() == 1;
         var view = new LinkedHashMap<String, Object>(Map.of("id", u.get("id"), "login", u.get("login"), "role", u.get("role"), "displayName", u.get("display_name"), "llmEnabled", u.get("llm_enabled"), "hardModeAllowed", allowed, "hardModeOn", allowed && u.get("hard_mode_on") instanceof Number on && on.intValue() == 1));
+        view.put("uiLocale", u.get("ui_locale"));
         if ("STUDENT".equals(u.get("role"))) {
             view.put("hardModeCourses", hardModeCourses(((Number) u.get("id")).longValue()));
             view.put("acceleratedModeCourses", acceleratedCourses(((Number) u.get("id")).longValue()));
@@ -2392,10 +2407,30 @@ public class ApiController {
      * Practice progress and, separately, the diagnostic result per topic. A confirmed topic is not shown as practiced.
      */
     private List<Map<String, Object>> progress(long u, Language lang) {
-        var rows = db.queryForList("select s.code as skillCode,s.title,s.block_no as blockNo,coalesce(x.completed_iterations,0) as completedIterations,coalesce(x.iteration_successes,0) as iterationSuccesses,coalesce(x.mastered,0) as mastered,d.correct as diagnosticCorrect,d.total as diagnosticTotal,coalesce(d.confirmed,0) as confirmedByDiagnostic from skills s left join student_skills x on x.skill_code=s.code and x.user_id=? left join diagnostic_skill_results d on d.skill_code=s.code and d.user_id=? where s.language=? order by s.sort_order", u, u, lang.name());
+        var rows = db.queryForList("select s.code as skillCode,s.title,s.block_no as blockNo,coalesce(x.completed_iterations,0) as completedIterations,coalesce(x.iteration_successes,0) as iterationSuccesses,coalesce(x.mastered,0) as mastered,x.first_iteration_lesson_number as firstLesson,d.correct as diagnosticCorrect,d.total as diagnosticTotal,coalesce(d.confirmed,0) as confirmedByDiagnostic from skills s left join student_skills x on x.skill_code=s.code and x.user_id=? left join diagnostic_skill_results d on d.skill_code=s.code and d.user_id=? where s.language=? order by s.sort_order", u, u, lang.name());
         var titles = translations.cachedTexts(rows.stream().map(row -> (String) row.get("title")).toList(), "skill-title");
-        for (int i = 0; i < rows.size(); i++) rows.get(i).put("title", titles.get(i));
+        var lesson = active(u, lang);
+        int current = lesson != null ? ((Number) lesson.get("number")).intValue()
+                : count("select coalesce(max(language_lesson_number),0) from lessons where user_id=? and language=?", u, lang.name()) + 1;
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            row.put("title", titles.get(i));
+            row.put("dueIn", dueIn(row, u, current));
+            row.remove("firstLesson");
+        }
         return rows;
+    }
+
+    /**
+     * Lessons until a started topic's next repetition, counted from the open lesson (or the next one to start); null — not started, closed or accelerated.
+     */
+    private Integer dueIn(Map<String, Object> row, long u, int current) {
+        int completed = ((Number) row.get("completedIterations")).intValue(), successes = ((Number) row.get("iterationSuccesses")).intValue();
+        if (completed + successes == 0 || ((Number) row.get("mastered")).intValue() == 1 || ((Number) row.get("confirmedByDiagnostic")).intValue() == 1
+            || accelerated.initialized(u, (String) row.get("skillCode"))) return null;
+        var topic = new IterationRule.Topic(completed, successes, row.get("firstLesson") instanceof Number n ? n.intValue() : null);
+        for (int ahead = 0; ahead <= 3; ahead++) if (IterationRule.due(topic, current + ahead)) return ahead;
+        return null;
     }
 
     /**

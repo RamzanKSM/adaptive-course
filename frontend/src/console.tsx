@@ -27,7 +27,7 @@ function Output({ text }: { text: string }) {
 }
 
 /** What the student's program printed when run as is, without hidden checks. */
-export const ConsolePanel = forwardRef<HTMLElement, { run: ConsoleRun; origin: ConsoleOrigin; language: CourseLanguage }>(function ConsolePanel({ run, origin, language }, ref) {
+export const ConsolePanel = forwardRef<HTMLElement, { run: ConsoleRun; origin: ConsoleOrigin; language: CourseLanguage; onHide?: () => void }>(function ConsolePanel({ run, origin, language, onHide }, ref) {
   const { locale } = useLocale()
   const problem = problemTitle(run, language, locale)
   const printed = run.stdout ?? ''
@@ -36,6 +36,7 @@ export const ConsolePanel = forwardRef<HTMLElement, { run: ConsoleRun; origin: C
       <span className="console-title"><Icon name="terminal" size={15} /> {tr(locale, "Консоль", "Console", "وحدة الإخراج")}</span>
       <small>{origin === 'run' ? tr(locale, 'запуск без проверки — попытка не засчитывается', 'exécution sans vérification — ne compte pas comme tentative', 'تشغيل بدون فحص — ما بتحسب محاولة') : tr(locale, 'что напечатала программа при проверке', 'sortie du programme pendant la vérification', 'الناتج وقت الفحص')}</small>
       {problem && <span className="console-badge">{problem}</span>}
+      {onHide && <button type="button" className="console-hide" onClick={onHide}>{tr(locale, 'Скрыть', 'Masquer', 'إخفاء')}</button>}
     </header>
     {run.status === 'NO_MAIN'
       ? <p className="console-note">{tr(locale, "В программе нет метода", "Le programme n’a pas de méthode", "البرنامج ما فيهو الدالة")} <code>main</code> {tr(locale, "— запускать нечего. Проверка сама вызовет твои методы с разными данными.", "— rien à exécuter. La vérification appellera tes méthodes avec différentes données.", "— ما في شي يتشغل. الفحص حينادي دوالك ببيانات مختلفة.")}</p>

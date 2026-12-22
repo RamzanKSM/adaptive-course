@@ -46,7 +46,6 @@ export function LlmAnalytics({ request }: { request: Request }) {
   return <section className="analytics">
     <div className="analytics-head enter">
       <div>
-        <p className="eyebrow">{uiText("Преподаватель")}</p>
         <h1 className="display small">{uiText("Аналитика LLM")}</h1>
         {usage && <p className="muted small">{usage.llm.globallyEnabled ? uiText("LLM включена") : uiText("LLM сейчас выключена")}{usage.llm.model ? tr(currentLocale(), ` · модель ${usage.llm.model}`, ` · modèle ${usage.llm.model}`, ` · الموديل ${usage.llm.model}`) : ''}</p>}
       </div>

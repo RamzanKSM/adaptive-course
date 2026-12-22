@@ -186,7 +186,7 @@ class ProgressAnalyticsIntegrationTest {
     assertEquals(-3, forecast.path("lag").asInt()); assertEquals("ON_TRACK", forecast.path("status").asText(), "ahead of the plan line, whatever the pace");
     assertTrue(forecast.path("neededPace").isMissingNode());
     assertEquals(today.plusDays(39 * 7).toString(), forecast.path("forecastDate").asText());
-    assertEquals(List.of(), strings(me.path("flags")), "on track, and the open lesson's last task is solved: not stuck");
+    assertEquals(List.of(), strings(me.path("flags")), "on track");
 
     // The student sees the same forecast and their own closed topics per day.
     var session = live.path("session");
@@ -262,21 +262,16 @@ class ProgressAnalyticsIntegrationTest {
     assertEquals(10.0, view.path("session").path("weeksLeft").asDouble());
   }
 
-  @Test void flagsShowStuckGoneAndNotStartedMembersOnly() throws Exception {
+  @Test void flagsShowGoneAndNotStartedMembersOnly() throws Exception {
     fixedNow.set(NOW); String admin = login("admin", "admin-pass");
     long current = task("VARIABLE_BASIC", "JAVA"), solved = task("VARIABLE_BASIC", "JAVA");
-    long stuck = member("flag-stuck"), almost = member("flag-almost"), recovered = member("flag-recovered"),
+    long struggling = member("flag-struggling"),
         gone = member("flag-gone"), recent = member("flag-recent"), helper = member("flag-helper");
     member("flag-fresh");
-    // Five failed submissions in a row on the current task of an open lesson: stuck. Four, or a pass after them: not.
-    long lesson = lesson(stuck, "JAVA", 1, NOW.minus(Duration.ofHours(2)), true);
-    submit(lesson, solved, true, NOW.minus(Duration.ofMinutes(100))); credit(stuck, solved);
+    // Failed submissions in a row are not a flag.
+    long lesson = lesson(struggling, "JAVA", 1, NOW.minus(Duration.ofHours(2)), true);
+    submit(lesson, solved, true, NOW.minus(Duration.ofMinutes(100))); credit(struggling, solved);
     for (int i = 0; i < 5; i++) submit(lesson, current, false, NOW.minus(Duration.ofMinutes(90 - 10 * i)));
-    lesson = lesson(almost, "JAVA", 1, NOW.minus(Duration.ofHours(2)), true);
-    for (int i = 0; i < 4; i++) submit(lesson, current, false, NOW.minus(Duration.ofMinutes(90 - 10 * i)));
-    lesson = lesson(recovered, "JAVA", 1, NOW.minus(Duration.ofHours(2)), true);
-    for (int i = 0; i < 5; i++) submit(lesson, current, false, NOW.minus(Duration.ofMinutes(90 - 10 * i)));
-    submit(lesson, current, true, NOW.minus(Duration.ofMinutes(30))); credit(recovered, current);
     lesson = lesson(helper, "JAVA", 1, NOW.minus(Duration.ofHours(2)), true);
     for (int i = 0; i < 5; i++) submit(lesson, current, false, NOW.minus(Duration.ofMinutes(90 - 10 * i)));
     // Silent for 8 days: gone; for 6 days: not yet.
@@ -286,9 +281,7 @@ class ProgressAnalyticsIntegrationTest {
     mvc.perform(patch("/api/admin/students/{id}", helper).cookie(cookie(admin)).contentType(MediaType.APPLICATION_JSON).content("{\"sessionParticipant\":false}")).andExpect(status().isOk());
 
     var view = read(admin, get("/api/admin/progress").param("language", "JAVA"));
-    assertEquals(List.of("STUCK"), strings(findStudent(view, "flag-stuck").path("flags")));
-    assertEquals(List.of(), strings(findStudent(view, "flag-almost").path("flags")));
-    assertEquals(List.of(), strings(findStudent(view, "flag-recovered").path("flags")));
+    assertEquals(List.of(), strings(findStudent(view, "flag-struggling").path("flags")));
     assertEquals(List.of("NOT_STARTED"), strings(findStudent(view, "flag-fresh").path("flags")));
     assertTrue(findStudent(view, "flag-fresh").path("member").asBoolean(), "the diagnostic makes Java the session course");
     assertEquals(List.of("GONE"), strings(findStudent(view, "flag-gone").path("flags")));
@@ -299,7 +292,7 @@ class ProgressAnalyticsIntegrationTest {
     assertTrue(volunteer.path("forecast").isNull()); assertEquals(List.of(), strings(volunteer.path("flags")));
     assertEquals(view.path("days").size(), volunteer.path("series").path("skills").size(), "a non-member still has their lines");
     assertEquals(view.path("days").size(), volunteer.path("series").path("closed").size());
-    assertTrue(findStudent(view, "flag-stuck").path("forecast").path("status").isNull(), "no session date: no status, no BEHIND flag");
+    assertTrue(findStudent(view, "flag-struggling").path("forecast").path("status").isNull(), "no session date: no status, no BEHIND flag");
   }
 
   @Test void membersAreParticipantsWhoseSessionCourseIsTheView() throws Exception {

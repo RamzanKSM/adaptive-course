@@ -2,6 +2,8 @@ import { BoardTaskBank } from './boardTaskBank'
 import { AttestationPulse, CheckpointBanner, checkpointEndedText } from './attestationCheckpoint'
 import './board-controls.css'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
+import { saveLocale } from './profile'
+import { splitStatement } from './lecture'
 import { uiText } from './uiText'
 import { CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
@@ -141,9 +143,8 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
   // The test starts at the board station: this browser only tells the student to go there. An attestation always starts here.
   if (call.canStart === false && !attest) return <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-call-title">
     <div className="board-call">
-      <div className="board-call-locale"><LocaleSwitch preserveState /></div>
+      <div className="board-call-locale"><LocaleSwitch preserveState save={saveLocale} /></div>
       <span className="board-call-icon"><Icon name="flag" size={30} /></span>
-      <p className="eyebrow">{uiText("Ответ у доски")}</p>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызывают к доске")}</h2>
       <p>{uiText("Подойди к компьютеру у доски и нажми «Начать тест» рядом со своим именем.")} {test}</p>
       <p className="muted small">{uiText("Здесь ничего нажимать не нужно — твой урок на этом компьютере останется открытым.")}</p>
@@ -157,9 +158,8 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
   }
   if (attest) return <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-call-title">
     <div className="board-call">
-      <div className="board-call-locale"><LocaleSwitch preserveState /></div>
+      <div className="board-call-locale"><LocaleSwitch preserveState save={saveLocale} /></div>
       <span className="board-call-icon"><Icon name="award" size={30} /></span>
-      <p className="eyebrow">{uiText("Аттестация")}</p>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызвали на аттестацию")}</h2>
       <p>{uiText("Одна задача на")} {minutesText(attestationMinutes(call.durationSeconds))}{uiText(". Отвечай за своим компьютером. Пока идёт аттестация, уроки и помощник закрыты.")}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -169,9 +169,8 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
   </div>
   return <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="board-call-title">
     <div className="board-call">
-      <div className="board-call-locale"><LocaleSwitch preserveState /></div>
+      <div className="board-call-locale"><LocaleSwitch preserveState save={saveLocale} /></div>
       <span className="board-call-icon"><Icon name="flag" size={30} /></span>
-      <p className="eyebrow">{uiText("Ответ у доски")}</p>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызвали к доске")}</h2>
       <p>{test} {uiText("Таймер запустится, когда нажмёшь «Начать тест».")}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -369,6 +368,25 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     </span>
     {run}
   </div>
+  const askFinish = () => {
+          setFinishStyle(items.flatMap((item, index) => {
+            const source = answers[itemKey(item)]
+            if (item.kind === 'parsons' || typeof source !== 'string' || !touched(item)) return []
+            const warnings = checkCodeStyle(item.language, source)
+            return warnings.length ? [{ key: itemKey(item), title: `${index + 1}. ${displayedItems.get(itemKey(item))?.title || item.title || kindLabel(item.kind)}`, warnings }] : []
+          }))
+          setFinishRevision(revision.current)
+  }
+  /** Under the work: run, the previous and the next item; «Завершить» only on the last one. */
+  const actions = (i: number, run?: ReactNode) => {
+    const next = items[i + 1], prev = items[i - 1]
+    return <nav className="board-actions-row" aria-label={uiText("Переход между заданиями")}>
+      {run}
+      {prev && <button type="button" className="ghost big board-prev" onClick={() => setStep(i - 1)}><Icon name="back" size={18} /> {kindLabel(prev.kind)}</button>}
+      {next ? <button type="button" className="primary big board-next" onClick={() => setStep(i + 1)}>{tr(currentLocale(), 'Дальше', 'Suivant', 'التالي')}: {kindLabel(next.kind)} <Icon name="arrow" size={18} /></button>
+        : <button type="button" className="primary big board-next" disabled={locked} onClick={askFinish}><Icon name="flag" size={18} /> {finishText}</button>}
+    </nav>
+  }
   return <main className="board-screen board-split" style={{ '--board-code': `${codeSize}px` } as CSSProperties}>
     <header className="board-bar">
       <div className="board-who">
@@ -385,20 +403,10 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
         </button>)}
       </div> : <span />}
       <div className={`board-timer ${low ? 'low' : ''} ${over ? 'over' : ''}`} role="timer" aria-live="off" aria-label={tr(currentLocale(), `Осталось ${clock(left)}`, `Temps restant : ${clock(left)}`, `المتبقي ${clock(left)}`)}>
-        <Icon name="clock" size={26} /><span className="tabular">{clock(left)}</span>{test.pausedAt && <small>{tr(currentLocale(), 'Пауза', 'Pause', 'إيقاف مؤقت')}</small>}
+        <Icon name="clock" size={20} /><span className="tabular">{clock(left)}</span>{test.pausedAt && <small>{tr(currentLocale(), 'Пауза', 'Pause', 'إيقاف مؤقت')}</small>}
       </div>
       <div className="board-bar-actions">
-        <LocaleSwitch preserveState />
         <SaveBadge state={locked ? 'saved' : save} />
-        <button type="button" className="primary" disabled={locked} onClick={() => {
-          setFinishStyle(items.flatMap((item, index) => {
-            const source = answers[itemKey(item)]
-            if (item.kind === 'parsons' || typeof source !== 'string' || !touched(item)) return []
-            const warnings = checkCodeStyle(item.language, source)
-            return warnings.length ? [{ key: itemKey(item), title: `${index + 1}. ${displayedItems.get(itemKey(item))?.title || item.title || kindLabel(item.kind)}`, warnings }] : []
-          }))
-          setFinishRevision(revision.current)
-        }}><Icon name="flag" size={18} /> {finishText}</button>
       </div>
     </header>
     {error && <p className="board-error" role="alert">{error}</p>}
@@ -408,9 +416,9 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     {removedNotice && <p key={removedNotice.n} className="board-notice" role="status"><Icon name="x" size={20} /> {tr(currentLocale(), "Преподаватель убрал задание:", "L’enseignant a retiré l’exercice :", "المعلم شال التمرين:")} {removedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
     <div className="board-body">
       {items.map((item, i) => {
-        const next = items[i + 1], prev = items[i - 1]
         const displayed = displayedItems.get(itemKey(item)) ?? item
         const { title, statement } = displayed
+        const parts = statement ? splitStatement(statement) : null
         const awaitingLocale = test.contentLocale != null && test.contentLocale !== locale
         const translating = awaitingLocale || displayed.translationStatus === 'pending'
         const unavailable = !awaitingLocale && displayed.translationStatus === 'unavailable'
@@ -419,28 +427,27 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
           {item === active && (translating || unavailable) && <p className="board-translation-status" role="status">{translating ? <><span className="spinner" aria-hidden="true" /> {tr(locale, 'Переводим задание…', 'Traduction de l’exercice…', 'جاري ترجمة السؤال…')}</> : tr(locale, 'Перевод пока недоступен. Показан исходный текст.', 'Traduction indisponible pour le moment. Le texte original est affiché.', 'الترجمة غير متاحة حالياً. النص الأصلي ظاهر.')}</p>}
           {title && <h2 className="board-task-title">{title}</h2>}
           {item.kind === 'fix' && <p className="board-callout"><Icon name="target" size={22} /> {uiText("В программе есть ошибка: она работает не так, как требует условие. Найди и исправь её.")}</p>}
-          {statement && <div className="board-statement"><Markdown>{statement}</Markdown></div>}
+          {parts && <div className="board-statement"><Markdown>{parts.text}</Markdown>
+            {parts.expected && <div className="expected"><h3>{tr(currentLocale(), 'Должно получиться', 'Résultat attendu', 'المفروض يطلع')}</h3>{parts.expected.before && <Markdown>{parts.expected.before}</Markdown>}<pre className="output-box">{parts.expected.output || ' '}</pre>{parts.expected.after && <Markdown>{parts.expected.after}</Markdown>}</div>}
+            {parts.hint && <Markdown>{`## ${tr(currentLocale(), 'Подсказка', 'Indice', 'تلميح')}\n\n${parts.hint}`}</Markdown>}</div>}
         </>
-        return <section key={itemKey(item)} id={`board-panel-${itemKey(item)}`} className={`board-item ${items.length > 1 ? 'has-nav' : ''}`} hidden={item !== active}
+        return <section key={itemKey(item)} id={`board-panel-${itemKey(item)}`} className="board-item" hidden={item !== active}
           role={items.length > 1 ? 'tabpanel' : undefined} aria-labelledby={items.length > 1 ? `board-tab-${itemKey(item)}` : undefined} aria-label={items.length > 1 ? undefined : kindLabel(item.kind)}>
-          {item.kind === 'parsons' ? <Parsons item={item} placed={Array.isArray(answers[itemKey(item)]) ? answers[itemKey(item)] as string[] : []} locked={locked} head={head} toolbar={toolbar(item)} onChange={ids => setAnswer(itemKey(item), ids)} />
+          {item.kind === 'parsons' ? <Parsons item={item} placed={Array.isArray(answers[itemKey(item)]) ? answers[itemKey(item)] as string[] : []} locked={locked} head={head} toolbar={toolbar(item)} actions={actions(i)} onChange={ids => setAnswer(itemKey(item), ids)} />
             : <>
               <div className="board-task">{head}</div>
               <div className="board-work">
-                {toolbar(item, <button type="button" className="ghost board-run-button" disabled={locked || running !== null || !(typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '').trim()} onClick={() => runItem(item, typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '')}>
-                  {running === itemKey(item) ? <><span className="spinner" aria-hidden="true" /> {uiText("Запускаем…")}</> : <><Icon name="terminal" size={18} /> {uiText("Запустить")}</>}</button>)}
+                {toolbar(item)}
                 <CodeMirror className="code-editor board-editor" value={typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : ''} extensions={EDITOR_EXTENSIONS[item.language]} editable={!locked} readOnly={locked}
                   onChange={value => setAnswer(itemKey(item), value)}
                   aria-label={item.kind === 'fix' ? tr(currentLocale(), `Программа с ошибкой на ${courseTitle(item.language)}`, `Programme erroné en ${courseTitle(item.language)}`, `برنامج فيه خطأ بلغة ${courseTitle(item.language)}`) : tr(currentLocale(), `Редактор решения на ${courseTitle(item.language)}`, `Éditeur de solution ${courseTitle(item.language)}`, `محرر الحل بلغة ${courseTitle(item.language)}`)} />
                 {styleRuns[itemKey(item)]?.source === answers[itemKey(item)] && <CodeStyleWarnings warnings={styleRuns[itemKey(item)].warnings} />}
-                {item.kind === 'code' && item.bankTask && <label>{tr(currentLocale(), "Входные данные", "Données d’entrée", "بيانات الإدخال")}<textarea rows={3} maxLength={10000} disabled={locked} value={stdin} onChange={e => setStdin(e.target.value)} /></label>}
-                {runs[itemKey(item)] && <ConsolePanel key={runs[itemKey(item)]!.n} run={runs[itemKey(item)]!.console} origin="run" language={item.language} />}
+                {item.kind === 'code' && item.bankTask && <label className="board-stdin">{tr(currentLocale(), "Входные данные", "Données d’entrée", "بيانات الإدخال")}<textarea rows={3} maxLength={10000} disabled={locked} value={stdin} onChange={e => setStdin(e.target.value)} /></label>}
+                {runs[itemKey(item)] && <ConsolePanel key={runs[itemKey(item)]!.n} run={runs[itemKey(item)]!.console} origin="run" language={item.language} onHide={() => setRuns(r => { const rest = { ...r }; delete rest[itemKey(item)]; return rest })} />}
+                {actions(i, <button type="button" className="ghost board-run-button" disabled={locked || running !== null || !(typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '').trim()} onClick={() => runItem(item, typeof answers[itemKey(item)] === 'string' ? answers[itemKey(item)] as string : '')}>
+                  {running === itemKey(item) ? <><span className="spinner" aria-hidden="true" /> {uiText("Запускаем…")}</> : <><Icon name="terminal" size={18} /> {uiText("Запустить")}</>}</button>)}
               </div>
             </>}
-          {items.length > 1 && <nav className="board-step-nav" aria-label={uiText("Переход между заданиями")}>
-            {prev ? <button type="button" className="ghost big" onClick={() => setStep(i - 1)}><Icon name="back" size={18} /> {i}. {kindLabel(prev.kind)}</button> : <span />}
-            {next && <button type="button" className="secondary big" onClick={() => setStep(i + 1)}>{i + 2}. {kindLabel(next.kind)} <Icon name="arrow" size={18} /></button>}
-          </nav>}
         </section>
       })}
     </div>
@@ -474,7 +481,7 @@ const placedOf = (item: ParsonsItem | undefined, saved: string[] | null | undefi
  * Click a pool line to append it; ↑ ↓ ✕ in the program; native drag & drop to reorder and to move between pool and program.
  * Every control is a focusable button, and focus follows the line it acted on.
  */
-function Parsons({ item, placed, locked, head, toolbar, onChange }: { item: ParsonsItem; placed: string[]; locked: boolean; head: ReactNode; toolbar: ReactNode; onChange: (ids: string[]) => void }) {
+function Parsons({ item, placed, locked, head, toolbar, actions, onChange }: { actions: ReactNode; item: ParsonsItem; placed: string[]; locked: boolean; head: ReactNode; toolbar: ReactNode; onChange: (ids: string[]) => void }) {
   const byId = useMemo(() => new Map(item.lines.map(l => [l.id, l])), [item.lines])
   const program = placed.map(id => byId.get(id)).filter((l): l is BoardLine => !!l)
   const pool = item.lines.filter(l => !placed.includes(l.id))
@@ -585,6 +592,7 @@ function Parsons({ item, placed, locked, head, toolbar, onChange }: { item: Pars
           </li>)}
         </ul>
       </div>
+      {actions}
     </div>
     <p className="sr-only" aria-live="polite">{said}</p>
   </div>
@@ -602,8 +610,8 @@ export function BoardElsewhere({ test, name }: { test: BoardStudentTest; name: s
   if (isAttestation(test)) return <main className="board-screen board-done">
     <div className="board-done-card">
       <span className="board-call-icon"><Icon name="award" size={30} /></span>
-      <p className="eyebrow">{uiText("Аттестация ·")} {name}</p>
       <h1 className="display small">{uiText("Аттестация идёт на другом компьютере")}</h1>
+      <p className="muted">{name}</p>
       <p>{uiText("Здесь ничего делать не нужно — отвечай там, где начал аттестацию. Уроки и помощник откроются, когда сдашь работу.")}</p>
       {left > 0 && <p className="board-done-count">{uiText("Осталось")} <b className="tabular">{clock(left)}</b></p>}
     </div>
@@ -611,8 +619,8 @@ export function BoardElsewhere({ test, name }: { test: BoardStudentTest; name: s
   return <main className="board-screen board-done">
     <div className="board-done-card">
       <span className="board-call-icon"><Icon name="flag" size={30} /></span>
-      <p className="eyebrow">{uiText("Ответ у доски ·")} {name}</p>
       <h1 className="display small">{uiText("Тест идёт на компьютере у доски")}</h1>
+      <p className="muted">{name}</p>
       <p>{uiText("Здесь ничего делать не нужно — отвечай за компьютером у доски. Эта страница вернётся к уроку, когда тест закончится.")}</p>
       {left > 0 && <p className="board-done-count">{uiText("Осталось")} <b className="tabular">{clock(left)}</b></p>}
     </div>
@@ -660,11 +668,11 @@ export function StudentBoardGrades({ language, visible }: { language: CourseLang
   }, [language, visible])
   if (!grades) return null
   if (!grades.length) return <section className="card student-grades enter" aria-label={uiText("Ответы у доски")}>
-    <h2 className="card-title"><span className="chip-icon"><Icon name="award" size={16} /></span> {uiText("Ответы у доски")}</h2>
+    <h2 className="card-title">{uiText("Ответы у доски")}</h2>
     <p className="muted">{uiText("Оценок пока нет. Когда преподаватель вызовет тебя к доске и поставит оценку, она появится здесь вместе с разбором.")}</p>
   </section>
   return <section className="card student-grades enter" aria-label={uiText("Ответы у доски")}>
-    <h2 className="card-title"><span className="chip-icon"><Icon name="award" size={16} /></span> {uiText("Ответы у доски")}{grades.some(isAttestation) && uiText(" и аттестации")}</h2>
+    <h2 className="card-title">{uiText("Ответы у доски")}{grades.some(isAttestation) && uiText(" и аттестации")}</h2>
     <ul className="board-grades">{grades.map((g, i) => <StudentGrade key={g.id ?? `${g.date}-${i}`} grade={g} open={i === 0} />)}</ul>
   </section>
 }
@@ -1096,7 +1104,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
   const chosen = members?.filter(m => picked.has(m.userId)) ?? []
 
   if (groups && !groups.length) return <section className="analytics board-admin">
-    <p className="eyebrow">{uiText("Преподаватель")}</p><h1 className="display small">{uiText("К доске")}</h1>
+    <h1 className="display small">{uiText("К доске")}</h1>
     <div className="card empty-task"><span className="empty-icon"><Icon name="user" size={26} /></span><p className="muted">{uiText("К доске вызывают студентов группы. Сначала укажи группы студентам во вкладке «Студенты».")}</p></div>
   </section>
 
@@ -1705,9 +1713,8 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
       <section className="card board-detail enter" aria-label={tr(currentLocale(), `Тест: ${test.displayName}`, `Test : ${test.displayName}`, `الاختبار: ${test.displayName}`)}>
         <div className="chart-head">
           <div>
-            <p className="eyebrow">{isAttestation(test) ? uiText("Аттестация") : uiText("Ответ у доски")}</p>
             <h2 className="title">{test.displayName} <BoardStatusTag status={test.status} /></h2>
-            <p className="muted small">{uiText("Вызван")} {dayTime(test.calledAt)}{test.login && ` · ${test.login}`}{test.language && ` · ${courseTitle(test.language)}`}
+            <p className="muted small">{isAttestation(test) ? uiText("Аттестация") : uiText("Ответ у доски")} · {uiText("Вызван")} {dayTime(test.calledAt)}{test.login && ` · ${test.login}`}{test.language && ` · ${courseTitle(test.language)}`}
               {duration !== null && tr(currentLocale(), ` · тест занял ${clock(duration * 1000)}`, ` · durée du test ${clock(duration * 1000)}`, ` · مدة الاختبار ${clock(duration * 1000)}`)}{test.stationName && uiText(" · на компьютере у доски")}</p>
             <KindsNote test={test} />
           </div>

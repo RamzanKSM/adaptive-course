@@ -24,7 +24,6 @@ const PRESETS = [7, 30, 90]
 const METRICS: [Metric, string][] = [['skills', 'Навыки'], ['solved', 'Задачи'], ['xp', 'Опыт']]
 /** Flags shown as chips; BEHIND / BORDERLINE are already the status. */
 const FLAG_CHIPS: [ProgressFlag, string, string][] = [
-  ['STUCK', 'Застрял', 'Пять и больше неудачных попыток подряд по задаче в открытом уроке'],
   ['NOT_STARTED', 'Не начал', 'Ещё не было ни одного урока на этом курсе'],
   ['GONE', 'Пропал', 'Нет активности 7 дней и больше'],
 ]
@@ -182,7 +181,6 @@ export function ProgressAnalytics({ request, onOpenStudent, focus }: { request: 
   return <section className="analytics progress-admin">
     <div className="analytics-head enter">
       <div>
-        <p className="eyebrow">{uiText("Преподаватель")}</p>
         <h1 className="display small">{uiText("Прогресс")}</h1>
         {report && <p className="muted small">{COURSES.find(c => c[0] === report.language)?.[1]} · {rangeLabel}{report.session.date ? ` · ${sessionText(report.session.date, report.today)}` : uiText(" · дата сессии не задана")}</p>}
       </div>
@@ -281,7 +279,7 @@ function Tiles({ scope, ctx, diagnostic, rangeLabel }: { scope: { members: Progr
   const skills = members.map(s => skillsAt(s, ctx, diagnostic).level)
   const flagged = members.filter(s => s.flags.length > 0)
   const count = (flag: ProgressFlag) => members.filter(s => s.flags.includes(flag)).length
-  const breakdown = ([['BEHIND', 'не успевают'], ['BORDERLINE', 'на грани'], ['STUCK', 'застряли'], ['GONE', 'пропали'], ['NOT_STARTED', 'не начали']] as [ProgressFlag, string][])
+  const breakdown = ([['BEHIND', 'не успевают'], ['BORDERLINE', 'на грани'], ['GONE', 'пропали'], ['NOT_STARTED', 'не начали']] as [ProgressFlag, string][])
     .map(([flag, title]) => [count(flag), flag === 'BEHIND' ? tr(currentLocale(), title, 'en retard', 'متأخرين') : flag === 'BORDERLINE' ? tr(currentLocale(), title, 'à la limite', 'قريبين من التأخر') : flagText(flag, title)] as const).filter(([n]) => n > 0).map(([n, title]) => `${title} ${n}`).join(' · ')
   const skillsMedian = median(skills), skillsMean = mean(skills)
   return <div className="stat-grid">
@@ -473,7 +471,7 @@ const columnText = (key: SortKey, original: string, hint = false) => {
   const pair = hint ? hints[key] : names[key]; return pair ? tr(currentLocale(), original, ...pair) : original
 }
 const flagText = (flag: ProgressFlag, original: string, hint = false) => {
-  const text: Partial<Record<ProgressFlag, [string, string, string, string]>> = { STUCK: ['Bloqué', 'متعثر', 'Au moins cinq tentatives infructueuses consécutives', 'خمس محاولات فاشلة متتالية أو أكثر'], NOT_STARTED: ['Pas commencé', 'لم يبدأ', 'Aucun cours commencé', 'لم يبدأ أي درس'], GONE: ['Inactif', 'غائب', 'Aucune activité depuis au moins sept jours', 'ما في نشاط لسبعة أيام أو أكثر'] }
+  const text: Partial<Record<ProgressFlag, [string, string, string, string]>> = { NOT_STARTED: ['Pas commencé', 'لم يبدأ', 'Aucun cours commencé', 'لم يبدأ أي درس'], GONE: ['Inactif', 'غائب', 'Aucune activité depuis au moins sept jours', 'ما في نشاط لسبعة أيام أو أكثر'] }
   const pair = text[flag]; return pair ? tr(currentLocale(), original, pair[hint ? 2 : 0], pair[hint ? 3 : 1]) : original
 }
 const metricOptions = (): [Metric, string][] => METRICS.map(([key, title]) => [key, tr(currentLocale(), title, key === 'skills' ? 'Compétences' : key === 'solved' ? 'Exercices' : 'Expérience', key === 'skills' ? 'المهارات' : key === 'solved' ? 'التمارين' : 'الخبرة')])

@@ -158,8 +158,8 @@ class the teacher calls students one by one to a short individual test, projecte
 - One session date for everyone. «Course closed» = every topic passed at least once (≥ 1 iteration or confirmed by the
   diagnostic), the whole course, no reduced scope. Pace = topics closed by practice in the last 3 weeks ÷ 3 (lessons per
   week do not matter). Status vs needed pace: ≥ 100% on track, 75–100% borderline, < 75% behind.
-- Students see their own pace and the red «Не успеваешь» together with the needed pace; teacher-only flags (stuck,
-  gone, not started). The «≥ 5 topics below the group median» flag was dropped: it mostly reflected diagnostic results.
+- Students see their own pace and the red «Не успеваешь» together with the needed pace; teacher-only flags (gone,
+  not started; «Застрял» was removed on 2026-12-22 at the owner's request). The «≥ 5 topics below the group median» flag was dropped: it mostly reflected diagnostic results.
 - «Участвует в сессии» flag: off for the teacher, volunteers, test accounts — excluded from forecasts, group statistics
   and «Работа на паре»; no pace cap at the board.
 - Visibility (pedagogy agreed with the owner): students never get rankings or group medians; no CSV export (not needed).

@@ -188,7 +188,6 @@ export function WheelPanel({ pair, request, onClose }: { pair: Pair; request: Re
   return <section className="card wheel-panel enter" aria-label={uiText("Жребий")}>
     <div className="chart-head">
       <div>
-        <p className="eyebrow">{uiText("Жребий")}</p>
         <h2 className="card-title">{uiText("Кто крутится за приз")}</h2>
       </div>
       <button type="button" className="icon-button" aria-label={uiText("Закрыть")} title={uiText("Закрыть")} onClick={onClose}><Icon name="x" /></button>

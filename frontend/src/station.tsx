@@ -1,13 +1,15 @@
-import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
+import { currentLocale, LocaleSwitch, tr, useLocale, type Locale } from './locale'
 import { uiText } from './uiText'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, post } from './api'
 import { attestationMinutes, BoardTestScreen, canonical, clock, isAttestation, KIND, kindLabel, minutesOf, minutesText, ms, STATION_BOARD_API, useNow } from './board'
 import { Icon, initials } from './fx'
+import { RouteMark } from './header'
 import { plural } from './session'
 import type { BoardStudentTest, Id, StationCall, StationCurrent } from './types'
 
 const POLL_MS = 3_000, ACTIVE_POLL_MS = 1_000, DONE_SECONDS = 8
+const OWN_LOCALE = 'rmzn-station-locale'
 const COURSE: Record<string, string> = { JAVA: 'Java', PYTHON: 'Python' }
 
 /**
@@ -17,7 +19,7 @@ const COURSE: Record<string, string> = { JAVA: 'Java', PYTHON: 'Python' }
  * onTeacherLogin — the usual login form.
  */
 export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () => void; onGone: () => void }) {
-  const { locale } = useLocale()
+  const { locale, setLocale } = useLocale()
   const [current, setCurrent] = useState<StationCurrent | null>(null)
   const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
@@ -50,6 +52,14 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
     if (current?.test) { running.current = current.test.id; attestation.current = isAttestation(current.test) }
     else if (current && running.current !== null) { running.current = null; setDone(true) }
   }, [current])
+  // A test runs in the language of its student's profile; the screen returns to the station's own language afterwards.
+  const testLocale = current?.test?.contentLocale as Locale | undefined, idle = !!current && !current.test && !done
+  useEffect(() => {
+    try {
+      if (testLocale && testLocale !== currentLocale()) { if (sessionStorage.getItem(OWN_LOCALE) === null) sessionStorage.setItem(OWN_LOCALE, currentLocale()); setLocale(testLocale, true) }
+      else if (idle) { const own = sessionStorage.getItem(OWN_LOCALE); sessionStorage.removeItem(OWN_LOCALE); if (own && own !== currentLocale()) setLocale(own as Locale, true) }
+    } catch { /* private mode: the station keeps its language */ }
+  }, [testLocale, idle, setLocale])
   /** Drops the state and the responses on the way, so the finished test never comes back from an older poll. */
   const finished = useCallback(() => { running.current = null; seq.current++; setCurrent(null); setDone(true) }, [])
   const started = useCallback((test: BoardStudentTest) => { seq.current++; setCurrent(c => c && { ...c, test: { ...test, format: test.format ?? c.calls.find(call => call.id === test.id)?.format } }) }, [])
@@ -76,13 +86,12 @@ function StationWaiting({ current, failed, onStarted, onTeacherLogin }: { curren
   }
   return <main className="board-screen station-screen">
     <header className="station-bar">
-      <div className="brand"><span className="logo" aria-hidden="true">R</span><b>Rmzn Tutor</b></div>
+      <div className="brand"><RouteMark /><b>Rmzn Tutor</b></div>
       <span className="station-name">{current?.station.name ?? ''}</span>
       <LocaleSwitch preserveState />
       <button type="button" className="ghost small-button" onClick={onTeacherLogin}><Icon name="user" size={15} /> {uiText("Войти как преподаватель")}</button>
     </header>
     <section className="station-body">
-      <p className="eyebrow">{uiText("Ответ у доски")}</p>
       <h1 className="display">{uiText("Компьютер у доски")}</h1>
       {error && <p className="board-error" role="alert">{error}</p>}
       {failed && <p className="board-error" role="alert">{uiText("Нет связи с сервером — пробуем снова…")}</p>}
@@ -111,7 +120,6 @@ function StationWaiting({ current, failed, onStarted, onTeacherLogin }: { curren
     </section>
     {confirm && <div className="board-call-backdrop" role="dialog" aria-modal="true" aria-labelledby="station-confirm-title">
       <div className="board-call">
-        <div className="board-call-locale"><LocaleSwitch preserveState /></div>
         <span className="board-call-icon"><Icon name="flag" size={30} /></span>
         <h2 id="station-confirm-title" className="display small">{confirm.displayName}{uiText(", начинаем?")}</h2>
         <p>{isAttestation(confirm) ? tr(currentLocale(), `Аттестация: одна задача на ${minutesText(attestationMinutes(confirm.durationSeconds))}.`, `Évaluation : un exercice pendant ${minutesText(attestationMinutes(confirm.durationSeconds))}.`, `الامتحان: تمرين واحد لمدة ${minutesText(attestationMinutes(confirm.durationSeconds))}.`)

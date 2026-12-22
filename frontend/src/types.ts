@@ -7,7 +7,8 @@ export type CourseLanguage = 'JAVA' | 'PYTHON'
 export interface HardModeCourse { ready: boolean; remaining: number }
 /** hardModeAllowed — not forbidden by the teacher (true for everyone unless forbidden, V55); hardModeOn — the student's own switch (only while allowed);
  *  hard mode is effective in a course only while hardModeCourses[course].ready (students only). */
-export interface User { id: Id; login: string; role: Role; displayName: string; llmEnabled: Flag; hardModeAllowed?: boolean; hardModeOn?: boolean; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>> }
+/** uiLocale — the interface language kept in the profile; null — never chosen (the browser's choice is saved then). */
+export interface User { id: Id; login: string; role: Role; displayName: string; llmEnabled: Flag; uiLocale?: 'ru' | 'fr' | 'ar-SD' | null; hardModeAllowed?: boolean; hardModeOn?: boolean; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>> }
 export interface MeResponse { user: User; llm: LlmStatus; runner: ServiceStatus }
 export interface LlmStatus { globallyEnabled: boolean; studentEnabled: boolean; available: boolean; reason?: string; model?: string }
 export interface ServiceStatus { available: boolean; reason?: string }
@@ -19,7 +20,10 @@ export interface Task { id: Id; title: string; statement: string; starterCode?: 
 export type LessonFinishReason = 'STUDENT' | 'LOGOUT' | 'IDLE' | 'TEACHER'
 /** lastActivityAt + idleMinutes: the server finishes the lesson (finishReason 'IDLE') once that moment has passed. */
 export interface Lesson { id: Id; number: number; language?: CourseLanguage; startedAt: string; finishedAt?: string | null; finishReason?: LessonFinishReason | null; lastActivityAt?: string | null; idleMinutes?: number }
+export interface LessonOutlineTask { id: Id; title: string; skillTitle: string | null; passed: boolean; extra: boolean }
 export interface LearningNext { lesson: Lesson; skill: { code: string; title: string; blockNo: number } | null; explanation: { content: string; source: string } | null; task: Task | null; reason?: string; llm?: LlmStatus
+  /** Every task given in this lesson so far, in lesson order; extra — a re-take's or a practice's task. */
+  lessonTasks?: LessonOutlineTask[]
   /** retake — the task belongs to an open re-take; retakeDone — the re-take that was open and is over now. */
   retake?: Retake; retakeDone?: Retake
   /** practice — the task belongs to the open «Тренировочная аттестация» (retake is absent then); practiceDone — the practice that was open and is over now. */
@@ -34,7 +38,8 @@ export interface OutputMismatch { expected: string; actual: string }
 export interface Attempt { id: Id; passed: Flag; output?: string | null; console?: ConsoleRun | null; grader?: Grader; review?: Review | null; mismatch?: OutputMismatch | null }
 export interface ChatMessage { id: Id | string; role: 'STUDENT' | 'ASSISTANT'; content: string; createdAt?: string; taskId?: Id | null }
 /** Practice progress and, separately, the diagnostic result. confirmedByDiagnostic skips practice; it is not practice credit. */
-export interface SkillProgress { skillCode: string; title: string; blockNo?: number; completedIterations: number; iterationSuccesses: number; mastered: Flag; diagnosticCorrect?: number | null; diagnosticTotal?: number | null; confirmedByDiagnostic?: Flag }
+/** dueIn — lessons until the topic's next repetition: 0 — this lesson (or the next one to start), 1 — the one after it; null — not started, closed or accelerated. */
+export interface SkillProgress { skillCode: string; title: string; blockNo?: number; completedIterations: number; iterationSuccesses: number; mastered: Flag; dueIn?: number | null; diagnosticCorrect?: number | null; diagnosticTotal?: number | null; confirmedByDiagnostic?: Flag }
 /** «Повторить тему» (POST /retakes): a series of `total` tasks on a closed topic; given — tasks given so far (the current one
  *  included), passed — solved; similar — the current task is a variant of a story the student solved («похожая на решённую»). */
 export interface Retake { id: Id; skillCode: string; skillTitle: string; total: number; given: number; passed: number; finished: boolean; similar?: boolean }
@@ -94,7 +99,7 @@ export interface LlmSettings {
 /** Forecast status: DONE — every topic closed; null — no session date. */
 export type SessionStatus = 'ON_TRACK' | 'BORDERLINE' | 'BEHIND' | 'DONE'
 /** Teacher-only flags of a member. */
-export type ProgressFlag = 'NOT_STARTED' | 'GONE' | 'STUCK' | 'BEHIND' | 'BORDERLINE'
+export type ProgressFlag = 'NOT_STARTED' | 'GONE' | 'BEHIND' | 'BORDERLINE'
 /** The session date (YYYY-MM-DD) and weeks left until it; both null while the date is not set. */
 export interface SessionInfo { date: string | null; weeksLeft: number | null }
 export interface ProgressTopic { code: string; title: string; block: number }

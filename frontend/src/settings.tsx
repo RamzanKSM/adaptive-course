@@ -117,7 +117,6 @@ export function LlmSettingsView({ request }: { request: Request }) {
   return <form className="analytics settings-page" onSubmit={save}>
     <div className="analytics-head enter">
       <div>
-        <p className="eyebrow">{uiText("Преподаватель")}</p>
         <h1 className="display small">{uiText("Настройки LLM")}</h1>
         <p className="muted small">{uiText("Изменения применяются к следующим обращениям, без перезапуска.")}</p>
       </div>

@@ -3,13 +3,16 @@ import { PracticeDraftHistory } from './PracticeDraftHistory'
 import { checkCodeStyle, type StyleWarning } from './codeStyle'
 import { CodeStyleWarnings } from './CodeStyleWarnings'
 import { lessonEditActivity } from './lessonEditActivity'
-import { createContext, CSSProperties, FormEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, FormEvent, KeyboardEvent, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import CodeMirror from '@uiw/react-codemirror'
 import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
+import { HeaderContext, HeaderTabs, Route, RouteMark } from './header'
+import { LecturePage, LecturePanel, splitStatement } from './lecture'
+import { ProfileView, saveLocale } from './profile'
 import { api, ApiError, humanize, onUnauthorized, patch, post, remove, stationToken } from './api'
 import { achievements, commonAchievements, experience, skillState, type SkillState, ITERATIONS, iterationTasks, parseDate, skillClosed, skillPercent, skillStarted, streak, XP } from './game'
-import { Burst, Icon, initials, Ring, ToastProvider, useCountUp, useToast } from './fx'
+import { Burst, Icon, initials, ToastProvider, useCountUp, useToast } from './fx'
 import { LlmAnalytics } from './analytics'
 import { ProgressAnalytics } from './progress'
 import { PairWork } from './pairs'
@@ -19,10 +22,10 @@ import { StationScreen } from './station'
 import { LlmSettingsView, PracticeSettingsView } from './settings'
 import { DrawSettingsView } from './wheel'
 import { ConsolePanel, consoleText, type ConsoleOrigin } from './console'
-import { DangerFrame, HardModeDialog, HardModeSwitch, HeaderTapes } from './hardmode'
+import { HardModeDialog, HardModeSwitch, WarningTape } from './hardmode'
 import { GroupFilter, GroupOptions, groupCounts, groupsOf, inGroup, useGroupFilter } from './groups'
 import { GroupPicker, ScheduleEditor, useSchedule } from './schedule'
-import type { ActiveLesson, Attempt, LessonDetailTask, AttestationPractice, BoardFormat, ChatMessage, ChatQuota, ConsoleRun, CourseLanguage, Diagnostic, Id, LearningNext, Lesson, LessonDetail, LlmStatus, MeResponse, Practice, PracticeAttempt, PracticeByLanguage, Progress, Retake, RetakeHistory, SkillProgress, Student, Task, User, Review, OutputMismatch } from './types'
+import type { ActiveLesson, Attempt, LessonDetailTask, AttestationPractice, BoardFormat, ChatMessage, ChatQuota, ConsoleRun, CourseLanguage, Diagnostic, Id, LearningNext, Lesson, LessonDetail, LessonOutlineTask, LlmStatus, MeResponse, Practice, PracticeAttempt, PracticeByLanguage, Progress, Retake, RetakeHistory, SkillProgress, Student, Task, User, Review, OutputMismatch } from './types'
 
 const UNKNOWN = 'Не знаю'
 const fmt = (value?: string | null) => {
@@ -102,7 +105,7 @@ export default function App() {
 }
 
 function Shell() {
-  const { locale } = useLocale()
+  const { locale, setLocale } = useLocale()
   const [me, setMe] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -138,6 +141,17 @@ function Shell() {
       .finally(() => setLoading(false))
   }, [detectStation])
   const signedIn = !!me
+  // The language lives in the profile: a stored one wins over this browser's, an account without one takes the browser's.
+  const storedLocale = me ? me.uiLocale ?? null : undefined
+  useEffect(() => {
+    if (storedLocale === undefined) return
+    if (storedLocale === null) { saveLocale(currentLocale()).then(saved => setMe(m => m && { ...m, uiLocale: saved.uiLocale }), () => {}); return }
+    if (storedLocale !== currentLocale()) setLocale(storedLocale)
+  }, [storedLocale, setLocale])
+  const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)
+  const [profile, setProfile] = useState(false)
+  const closeProfile = useCallback(() => setProfile(false), [])
+  const headerContext = useMemo(() => ({ slot: tabSlot, overlay: profile, closeOverlay: closeProfile }), [tabSlot, profile, closeProfile])
   useEffect(() => {
     if (!signedIn) return
     onUnauthorized(() => setExpired(true))
@@ -145,17 +159,13 @@ function Shell() {
   }, [signedIn])
   // The header stays on top; sticky panels below it (chat, student card, messages) are offset by its real height.
   const header = useRef<HTMLElement>(null)
-  const [scrolled, setScrolled] = useState(false)
   useEffect(() => {
     const element = header.current
     if (!element) return
     const root = document.documentElement
     const observer = new ResizeObserver(() => root.style.setProperty('--topbar-h', `${element.offsetHeight}px`))
     observer.observe(element)
-    // --scroll-y lets the header's copy of the hard-mode tapes follow the page without re-rendering.
-    const onScroll = () => { setScrolled(window.scrollY > 4); root.style.setProperty('--scroll-y', `${window.scrollY}px`) }
-    onScroll(); window.addEventListener('scroll', onScroll, { passive: true })
-    return () => { observer.disconnect(); window.removeEventListener('scroll', onScroll) }
+    return () => observer.disconnect()
   }, [me])
   // Hard mode: the teacher allows it, the student switches it on; it works only in a course passed once. The whole screen shows it.
   const hardReady = !!(language && me?.hardModeCourses?.[language]?.ready)
@@ -201,7 +211,7 @@ function Shell() {
   }
   const login = (user: User) => { setError(''); setStationLogin(false); setMe(user) }
   /** After a sign-out the station screen comes back on a station browser. */
-  const signedOut = useCallback(() => { setExpired(false); setError(''); setMe(null); detectStation() }, [detectStation])
+  const signedOut = useCallback(() => { setExpired(false); setProfile(false); setError(''); setMe(null); detectStation() }, [detectStation])
   const logout = async () => { await request(() => post<void>('/auth/logout')); signedOut() }
   /** The re-login form: the same user — just close it (the screen keeps its state); another user — the pages start afresh. */
   const relogin = (user: User) => {
@@ -246,28 +256,34 @@ function Shell() {
   if (isStudent && boardDone) return <>{reloginForm}<BoardDone onLogout={boardLogout} /></>
   if (isStudent && board?.test?.elsewhere) return <>{reloginForm}<BoardElsewhere test={board.test} name={me.displayName} /></>
   if (isStudent && board?.test) return <>{reloginForm}<BoardTestScreen key={board.test.id} test={board.test} name={me.displayName} onFinished={boardFinished} /></>
-  return <UserContext.Provider value={me.id}><main className={`app ${hardOn ? 'hard' : ''}`}>
+  const homeCourse = isStudent ? language : null
+  return <UserContext.Provider value={me.id}><HeaderContext.Provider value={headerContext}><main className="app">
     {reloginForm}
-    {hardOn && <DangerFrame />}
     {isStudent && board?.call && <BoardCallDialog key={board.call.id} call={board.call} onStarted={test => setBoard({ call: null, test })} />}
     {hardDialog && <HardModeDialog onConfirm={() => setHardMode(true)} onCancel={() => setHardDialog(false)} />}
-    <header ref={header} className={`topbar ${scrolled ? 'scrolled' : ''}`}>
-      {hardOn && <HeaderTapes />}
-      <LocaleSwitch />
-      <div className="brand"><span className="logo" aria-hidden="true">R</span><b>Rmzn Tutor</b></div>
-      {isStudent && language && <LanguageSwitch value={language} onChange={chooseLanguage} />}
-      <div className={`user-chip ${hardOn ? 'on-fire' : ''}`}>
-        {isStudent && me.hardModeAllowed && language && <HardModeSwitch on={hardOn} locked={!hardReady} busy={hardBusy} onToggle={() => !hardReady ? unlockHardMode() : hardOn ? setHardMode(false) : setHardDialog(true)} />}
-        <span className="avatar" aria-hidden="true">{initials(me.displayName)}</span>
-        <span className="user-meta"><b>{me.displayName}</b><small>{hardOn ? 'Hard mode' : me.role === 'STUDENT' ? tr(locale, 'Студент', 'Étudiant', 'طالب') : tr(locale, 'Преподаватель', 'Enseignant', 'أستاذ')}</small></span>
-        <button className="icon-button" onClick={logout} aria-label={tr(locale, "Выйти", "Se déconnecter", "خروج")} title={tr(locale, "Выйти", "Se déconnecter", "خروج")}><Icon name="logout" /></button>
+    <header ref={header} className="band">
+      <div className="band-row">
+        <span className="brand"><RouteMark /><b>Rmzn Tutor</b></span>
+        {homeCourse && <LanguageSwitch value={homeCourse} onChange={value => { closeProfile(); chooseLanguage(value) }} />}
+        <div className="band-slot" ref={setTabSlot} />
+        <div className="band-user">
+          {isStudent && me.hardModeAllowed && language && <HardModeSwitch on={hardOn} locked={!hardReady} busy={hardBusy} onToggle={() => !hardReady ? unlockHardMode() : hardOn ? setHardMode(false) : setHardDialog(true)} />}
+          <button type="button" className={`band-profile ${profile ? 'active' : ''}`} aria-expanded={profile} onClick={() => setProfile(open => !open)} title={tr(locale, 'Профиль и язык', 'Profil et langue', 'الملف الشخصي واللغة')}><Icon name="user" size={18} /><span>{me.displayName}</span></button>
+          <button className="band-out" onClick={logout} aria-label={tr(locale, "Выйти", "Se déconnecter", "خروج")} title={tr(locale, "Выйти", "Se déconnecter", "خروج")}><Icon name="logout" /></button>
+        </div>
       </div>
+      {hardOn && <WarningTape />}
     </header>
+    <div className="page">
     {error && <div className="flash error" role="alert"><span>{error}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setError('')}><Icon name="x" size={16} /></button></div>}
-    {!isStudent ? <TeacherPage key={epoch} request={request} onBecomeStation={becomeStation} />
-      : !language ? <LanguagePicker key={epoch} request={request} onPick={chooseLanguage} />
-        : <CourseContext.Provider value={COURSES[language]}><StudentPage key={`${language}:${lessonReload}:${epoch}`} request={request} /></CourseContext.Provider>}
-  </main></UserContext.Provider>
+    {profile && <ProfileView user={me} request={request} onClose={closeProfile} onLogout={logout} onPickCourse={value => { closeProfile(); chooseLanguage(value) }} />}
+    <div hidden={profile}>
+      {!isStudent ? <TeacherPage key={epoch} request={request} onBecomeStation={becomeStation} />
+        : !language ? <LanguagePicker key={epoch} request={request} onPick={chooseLanguage} />
+          : <CourseContext.Provider value={COURSES[language]}><StudentPage key={`${language}:${lessonReload}:${epoch}`} request={request} /></CourseContext.Provider>}
+    </div>
+    </div>
+  </main></HeaderContext.Provider></UserContext.Provider>
 }
 
 /** «Сессия истекла»: signs in again over the current screen; nothing under it is unmounted, so the code on screen stays. */
@@ -294,12 +310,9 @@ function Relogin({ user, onLogin, onLogout }: { user: User; onLogin: (me: User) 
 }
 
 function LanguageSwitch({ value, onChange }: { value: CourseLanguage; onChange: (language: CourseLanguage) => void }) {
-  return <nav className="lang-switch" aria-label={uiText("Курс")} style={{ '--active': LANGUAGES.indexOf(value) } as CSSProperties}>
-    <span className="segmented-thumb" aria-hidden="true" />
-    {LANGUAGES.map(language => <button key={language} className={language === value ? 'active' : ''} aria-pressed={language === value} onClick={() => language !== value && onChange(language)}>
-      <span className={`lang-dot ${COURSES[language].key}`} aria-hidden="true" />{COURSES[language].title}
-    </button>)}
-  </nav>
+  return <div className="course-switch" role="group" aria-label={uiText("Курс")}>
+    {LANGUAGES.map(language => <button key={language} type="button" aria-pressed={language === value} onClick={() => language !== value && onChange(language)}>{COURSES[language].title}</button>)}
+  </div>
 }
 
 /** First visit: the student chooses a course. Both stay available later through the switch in the header. */
@@ -311,14 +324,12 @@ function LanguagePicker({ request, onPick }: { request: Request; onPick: (langua
   }, [request])
   return <section className="picker">
     <div className="enter">
-      <p className="eyebrow">{tr(locale, "Выбор курса", "Choix du cours", "اختيار الكورس")}</p>
       <h1 className="display small">{tr(locale, "Что будем учить?", "Qu’allons-nous apprendre ?", "عايز تتعلم شنو؟")}</h1>
       <p className="muted">{tr(locale, "Оба курса устроены одинаково: диагностика, объяснения и задачи от простых к сложным. Переключиться можно в любой момент — прогресс у каждого курса свой.", "Les deux cours suivent le même principe : diagnostic, explications et exercices progressifs. Tu peux changer de cours à tout moment ; chaque progression est conservée séparément.", "الكورسين بنفس الطريقة: اختبار وشرح وتمارين بتتدرج في الصعوبة. ممكن تبدل في أي وقت، وتقدمك في كل كورس محفوظ براهو.")}</p>
     </div>
     <div className="picker-grid">{LANGUAGES.map((language, i) => {
       const course = COURSES[language]
       return <button key={language} className={`lang-card ${course.key}`} onClick={() => onPick(language)} style={{ animationDelay: `${120 + i * 80}ms` }}>
-        <span className="lang-logo" aria-hidden="true">{course.logo}</span>
         <h2>{course.title}</h2>
         <p>{language === "JAVA" ? tr(locale, course.pitch, "Typage strict et programmation orientée objet. Pour le backend, Android et les grands systèmes.", "أنواع صارمة وبرمجة كائنية. للباك إند وأندرويد والأنظمة الكبيرة.") : tr(locale, course.pitch, "Une syntaxe simple et concise. Automatisation, analyse de données, backend et apprentissage automatique.", "صياغة بسيطة وواضحة. للأتمتة وتحليل البيانات والباك إند وتعلم الآلة.")}</p>
         <ul>{(locale === "ru" ? course.tags : language === "JAVA" ? (locale === "fr" ? ["POO", "Backend", "Android"] : ["البرمجة الكائنية", "باك إند", "Android"]) : (locale === "fr" ? ["Syntaxe simple", "Données", "Automatisation"] : ["صياغة بسيطة", "بيانات", "أتمتة"])).map(tag => <li key={tag}>{tag}</li>)}</ul>
@@ -339,21 +350,14 @@ function Login({ onLogin, onError, error, onBack }: { onLogin: (me: User) => voi
   }
   return <main className="login">
     <section className="login-hero" aria-hidden="false">
-      <div className="blob blob-a" /><div className="blob blob-b" />
-      <div className="brand light"><span className="logo" aria-hidden="true">R</span><b>Rmzn Tutor</b></div>
-      <h1 className="display">{tr(locale, 'Учим код.', 'Apprendre à coder.', 'نتعلم البرمجة.')}<br /><span className="accent">{tr(locale, 'В твоём темпе.', 'À ton rythme.', 'على راحتك.')}</span></h1>
-      <p className="hero-lead">{tr(locale, 'Java и Python с нуля: короткая диагностика, понятные объяснения и задачи, которые становятся сложнее ровно тогда, когда ты готов.', 'Java et Python depuis zéro : un court diagnostic, des explications claires et des exercices qui évoluent à ton rythme.', 'اتعلم Java وPython من البداية: اختبار قصير، شرح واضح وتمارين بتتدرج مع مستواك.')}</p>
-      <div className="code-card" aria-hidden="true">
-        <span className="dots"><i /><i /><i /></span>
-        <code>streak = <span className="n">1</span>{'\n'}<span className="k">while</span> learning:{'\n'}    streak += <span className="n">1</span>{'\n'}print(<span className="s">"Level up!"</span>)<span className="caret" /></code>
-      </div>
-      <ul className="hero-points"><li><Icon name="code" size={16} /> {uiText("Java и Python")}</li><li><Icon name="target" size={16} /> {tr(locale, '3 задачи на итерацию', '3 exercices par étape', '٣ تمارين في كل مرحلة')}</li><li><Icon name="flame" size={16} /> {tr(locale, 'Серии и достижения', 'Séries et réussites', 'سلاسل وإنجازات')}</li><li><Icon name="chat" size={16} /> {tr(locale, 'Помощник рядом', 'Un assistant à tes côtés', 'مساعد معاك')}</li></ul>
+      <div className="brand"><RouteMark /><b>Rmzn Tutor</b></div>
+      <h1 className="login-title">{tr(locale, 'Java и Python по темам', 'Java et Python, notion par notion', 'Java و Python موضوع بموضوع')}</h1>
+      <svg className="login-route" viewBox="0 0 700 120" aria-hidden="true"><path d="M10 90H220L290 30H690" stroke="currentColor" strokeWidth="6" fill="none" /><g fill="currentColor"><circle cx="16" cy="90" r="13" /><circle cx="120" cy="90" r="13" /><circle cx="220" cy="90" r="13" /></g><g fill="var(--login)" stroke="currentColor" strokeWidth="5"><circle cx="290" cy="30" r="12" /><circle cx="420" cy="30" r="12" /><circle cx="550" cy="30" r="12" /><circle cx="684" cy="30" r="12" /></g></svg>
     </section>
     <section className="login-panel">
       <LocaleSwitch />
       <form className="card login-card enter" onSubmit={submit}>
-        <p className="eyebrow">{tr(locale, "Вход", "Connexion", "تسجيل الدخول")}</p>
-        <h2 className="title">{tr(locale, "С возвращением", "Bon retour", "مرحب بيك تاني")}</h2>
+        <h2 className="display small">{tr(locale, "Вход", "Connexion", "تسجيل الدخول")}</h2>
         <p className="muted">{tr(locale, "Войди по данным, которые выдал преподаватель.", "Connecte-toi avec les identifiants fournis par ton enseignant.", "ادخل بالبيانات المداك ليها الأستاذ.")}</p>
         <label>{tr(locale, "Логин", "Identifiant", "اسم المستخدم")}<input required value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
         <label>{tr(locale, "Пароль", "Mot de passe", "كلمة المرور")}<input required type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
@@ -559,12 +563,7 @@ function StudentPage({ request }: { request: Request }) {
   const ongoing = openId === null ? null : lesson?.practice ? 'practice' : lesson?.retake ? 'retake' : null
   return <>
     {practiceAsk && practiceInfo && <PracticeDialog info={practiceInfo} dates={practiceDates} busy={practiceBusy} onStart={startPractice} onCancel={cancelPractice} />}
-    {progress && <Hud progress={progress} />}
-    <nav className="segmented four student-tabs" role="tablist" style={{ '--active': STUDENT_TABS.findIndex(t => t.id === tab) } as CSSProperties}>
-      <span className="segmented-thumb" aria-hidden="true" />
-      {STUDENT_TABS.map(t => <button key={t.id} role="tab" aria-label={uiText(t.title)} aria-selected={tab === t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
-        <Icon name={t.icon} size={16} /> <span className="tab-long">{uiText(t.title)}</span><span className="tab-short">{uiText(t.short)}</span></button>)}
-    </nav>
+    <HeaderTabs tabs={STUDENT_TABS} active={tab} onSelect={setTab} />
     {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.")}</span></div>}
     {ended && !lesson && <div className="lesson-notice" role="status"><Icon name="flag" size={18} /><span>{lessonEndText(ended)}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setEnded(null)}><Icon name="x" size={16} /></button></div>}
     {/* All tabs stay mounted so leaving the lesson does not discard the code in the editor. */}
@@ -579,33 +578,21 @@ function StudentPage({ request }: { request: Request }) {
   </>
 }
 
+/** Level, XP and the streak in the lesson's bar. */
 function Hud({ progress }: { progress: Progress }) {
   const level = experience(progress)
   const days = streak(progress.activity)
   const xp = useCountUp(level.xp)
-  return <section className="hud enter" aria-label={uiText("Твой прогресс")}>
-    <div className="hud-level">
-      <Ring value={level.into / level.need} size={58}><b>{level.level}</b></Ring>
-      <div className="hud-level-text">
-        <small>{uiText("Уровень")} {level.level}</small>
-        <b>{level.rank}</b>
+  return <div className="game" role="group" aria-label={uiText("Твой прогресс")}>
+    <div className="game-level" title={`${xp} XP`}>
+      <span className="game-number">{level.level}</span>
+      <div><b>{level.rank}</b>
         <div className="xp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={level.need} aria-valuenow={level.into} aria-label={uiText("Опыт до следующего уровня")}><i style={{ width: `${(level.into / level.need) * 100}%` }} /></div>
-        <small className="xp-caption"><span className="tabular">{xp}</span> {uiText("XP · ещё")} {level.need - level.into} {uiText("до уровня")} {level.level + 1}</small>
-      </div>
+        <small>{tr(currentLocale(), 'ещё', 'encore', 'باقي')} {level.need - level.into} XP {uiText("до уровня")} {level.level + 1}</small></div>
     </div>
-    <div className={`hud-stat streak ${days.activeToday ? 'lit' : ''}`}>
-      <span className="hud-icon flame"><Icon name="flame" size={22} /></span>
-      <div><b className="tabular">{days.count}</b><small>{days.count === 1 ? uiText("день подряд") : days.count >= 2 && days.count <= 4 ? uiText("дня подряд") : uiText("дней подряд")}</small></div>
-      <div className="week" aria-label={uiText("Активность за неделю")}>{days.week.map((d, i) => <span key={i} className={`${d.active ? 'on' : ''} ${d.today ? 'today' : ''}`} title={d.label}><i />{d.label}</span>)}</div>
-    </div>
-    <div className="hud-stat course-cover" title={uiText("Тема закрыта, если освоена практикой или подтверждена диагностикой")}>
-      <span className="hud-icon bolt"><Icon name="bolt" size={22} /></span>
-      <div className="cover-text"><b className="tabular">{level.solved}</b><small>{uiText("задач решено")}</small>
-        <div className="cover-bar" role="progressbar" aria-label={uiText("Закрыто тем курса")} aria-valuemin={0} aria-valuemax={level.topics} aria-valuenow={level.closed}><i style={{ width: `${level.topics ? (level.closed / level.topics) * 100 : 0}%` }} /></div>
-        <small className="tabular">{uiText("тем закрыто")} {level.closed} {uiText("из")} {level.topics}</small>
-      </div>
-    </div>
-  </section>
+    <div className={`game-stat ${days.activeToday ? 'lit' : ''}`}><Icon name="flame" size={18} /><b className="game-number">{days.count}</b><small>{days.count === 1 ? uiText("день подряд") : days.count >= 2 && days.count <= 4 ? uiText("дня подряд") : uiText("дней подряд")}</small></div>
+    <div className="game-stat"><Icon name="check" size={18} /><b className="game-number">{level.solved}</b><small>{tr(currentLocale(), 'решено задач', 'exercices résolus', 'تمرين محلول')}</small></div>
+  </div>
 }
 
 function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnostic; request: Request; onDone: () => void }) {
@@ -647,12 +634,11 @@ function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnosti
   const answeredCount = Object.keys(answers).length
   return <section className="diagnostic">
     <div className="enter">
-      <p className="eyebrow">{uiText("Первичная диагностика ·")} {course.title}</p>
       <h1 className="display small">{uiText("Поймём, с чего начать")}</h1>
       <p className="muted">{uiText("Здесь нет оценки. Если не уверен — смело выбирай «Не знаю», так мы точнее подберём старт.")}</p>
     </div>
     <div className="diag-progress">
-      <div className="meter"><i style={{ width: `${((index + 1) / total) * 100}%` }} /></div>
+      <div className="meter" aria-hidden="true">{diagnostic.questions.map((q, i) => <i key={q.id} className={i <= index ? 'on' : ''} />)}</div>
       <span className="tabular"><b>{index + 1}</b> / {total}</span>
     </div>
     <article className={`card question slide-${direction}`} key={question.id}>
@@ -663,7 +649,7 @@ function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnosti
         return <label key={optionIndex} className={`choice ${unknown ? 'unknown' : ''}`} style={{ animationDelay: `${optionIndex * 40}ms` }}>
           <input type="radio" name={`question-${question.id}`} checked={answers[question.id] === value} onChange={() => setAnswers({ ...answers, [question.id]: value })} />
           <span className="choice-key" aria-hidden="true">{unknown ? '?' : String.fromCharCode(65 + optionIndex)}</span>
-          <Markdown inline>{option}</Markdown>
+          <Markdown inline>{option}</Markdown><kbd aria-hidden="true">{optionIndex + 1}</kbd>
         </label>
       })}</div>
     </article>
@@ -693,13 +679,13 @@ function LessonSkeleton({ lesson, request, onFinished }: { lesson: Lesson | null
   }
   return <section className="lesson" aria-busy="true">
     {lesson
-      ? <div className="lesson-heading">
-        <div className="preparing-title"><p className="eyebrow">{course.title} {uiText("· Урок")} {lesson.number}</p><span className="sk sk-title" /></div>
+      ? <div className="lesson-bar">
+        <div className="preparing-title"><span className="sk sk-title" /></div>
         <button className="ghost" disabled={working} onClick={() => finish(lesson)}>{working ? <><Spinner /> {uiText("Завершаем…")}</> : <><Icon name="flag" size={16} /> {uiText("Завершить урок")}</>}</button>
       </div>
       : <div className="skeleton-head"><span className="sk sk-line short" /><span className="sk sk-title" /></div>}
     <div className="loading-note"><Spinner /> {uiText("Готовим урок… Подбор новой задачи может занять до минуты.")}</div>
-    <div className="lesson-grid"><div className="sk sk-card tall" /><div className="sk sk-card" /></div>
+    <div className="work no-tasks"><div className="sk sk-card tall" /><div className="sk sk-card tall" /></div>
   </section>
 }
 
@@ -716,6 +702,27 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
   const [solvedAt, setSolvedAt] = useState<number | null>(null)
   const practicePassed = useCallback(() => setSolvedAt(at => at ?? Date.now()), [])
   const practiceRunning = !!practice && !timeUp && solvedAt === null
+  // The lecture: the whole page before the first task of a new topic, beside the task later; it can be opened in full again.
+  const userId = useContext(UserContext)
+  const lectureKey = lesson?.skill ? `rmzn.lecture:${userId}:${lesson.skill.code}` : null
+  const newTopic = !!lesson?.explanation && !!lesson.task && !lesson.task.hard && !lesson.retake && !lesson.practice
+    && !!skillProgress && skillProgress.completedIterations === 0 && skillProgress.iterationSuccesses === 0
+  const [lectureRead, setLectureRead] = useState(() => { try { return !!lectureKey && localStorage.getItem(lectureKey) !== null } catch { return false } })
+  const [lectureOpen, setLectureOpen] = useState(false)
+  const firstReading = newTopic && !lectureRead
+  const reading = firstReading || lectureOpen
+  const closeLecture = () => {
+    if (firstReading && lectureKey) { try { localStorage.setItem(lectureKey, '1') } catch { /* private mode: asked again next time */ } setLectureRead(true) }
+    setLectureOpen(false); window.scrollTo({ top: 0 })
+  }
+  const openLecture = useCallback(() => { setLectureOpen(true); window.scrollTo({ top: 0 }) }, [])
+  /** Solved on this screen: the list marks it while «Следующая задача» is still ahead. */
+  const [solvedHere, setSolvedHere] = useState(false)
+  const passedHere = useCallback(() => { setSolvedHere(true); if (practice) practicePassed() }, [practice, practicePassed])
+  // Tasks of this repetition still to come; frozen once the task is solved, because the server's counters move on.
+  const ahead = useRef(0)
+  if (!solvedHere) ahead.current = !lesson?.task || lesson.practice || lesson.task.hard ? 0 : lesson.retake ? Math.max(0, lesson.retake.total - lesson.retake.given)
+    : skillProgress && !skillProgress.mastered ? Math.max(0, iterationTasks(skillProgress.completedIterations, !!progress?.acceleratedMode) - skillProgress.iterationSuccesses - 1) : 0
   async function endRetake(retake: Retake) {
     setWorking(true); const ended = await request(() => post<{ retake: Retake }>(`/retakes/${retake.id}/finish`)); setWorking(false)
     if (ended) { toast(retakeToast(ended.retake)); refresh() }
@@ -732,11 +739,13 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
     setWorking(true); if (practice && flushPractice.current && !await flushPractice.current()) { setWorking(false); return }
     const finished = await request(() => post(`/lessons/${current.id}/finish`)); setWorking(false); if (finished) refresh()
   }
-  if (!lesson) return <section className="empty-state start enter">
-    <span className="empty-icon"><Icon name="play" size={28} /></span>
-    <h1 className="display small">{uiText("Готов к уроку")} {course.title}?</h1>
-    <p className="muted">{uiText("Сервис выберет следующую тему по результатам диагностики и предыдущим занятиям.")}</p>
-    <button className="primary big" disabled={working} onClick={start}>{working ? <><Spinner /> {uiText("Готовим урок…")}</> : <>{uiText("Начать урок")} <Icon name="arrow" /></>}</button>
+  if (!lesson) return <section className="lesson">
+    <div className="lesson-bar enter"><div className="lesson-name"><h1 className="display small">{uiText("Урок")}</h1></div>{progress && <Hud progress={progress} />}</div>
+    <div className="panel start-panel enter">
+      <h2 className="display">{uiText("Готов к уроку")} {course.title}?</h2>
+      <p className="muted">{uiText("Сервис выберет следующую тему по результатам диагностики и предыдущим занятиям.")}</p>
+      <button className="primary big" disabled={working} onClick={start}>{working ? <><Spinner /> {uiText("Готовим урок…")}</> : <>{uiText("Начать урок")} <Icon name="arrow" /></>}</button>
+    </div>
   </section>
   const finished = lesson.reason === 'NO_DUE_SKILL' || lesson.reason === 'COURSE_COMPLETE' || lesson.reason === 'HARD_BANK_COMPLETE'
   const title = practice ? tr(currentLocale(), "Тренировочная аттестация", "Évaluation blanche", "امتحان تدريبي") : lesson.skill?.title ?? (lesson.reason === 'COURSE_COMPLETE' ? tr(currentLocale(), "Все темы курса закрыты", "Toutes les notions du cours sont acquises", "كل موضوعات الكورس مكتملة") : lesson.reason === 'HARD_BANK_COMPLETE' ? tr(currentLocale(), "Все hard-задачи решены", "Tous les exercices difficiles sont résolus", "كل التمارين الصعبة اتحلت") : lesson.reason === 'NO_DUE_SKILL' ? tr(currentLocale(), "На сегодня задач больше нет", "Plus d’exercices pour aujourd’hui", "ما في تمارين تانية اليوم") : tr(currentLocale(), "Текущий урок", "Cours en cours", "الدرس الحالي"))
@@ -751,14 +760,22 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
         : lesson.reason === 'COURSE_COMPLETE' ? tr(currentLocale(), "Каждая тема освоена практикой или подтверждена диагностикой — задач для обязательной практики не осталось.", "Chaque notion est maîtrisée par la pratique ou validée par le diagnostic : il ne reste plus d’exercice obligatoire.", "كل موضوع مكتمل بالتدريب أو مؤكد بالتشخيص — ما في تمارين إجبارية متبقية.")
           : lesson.reason === 'NO_DUE_SKILL' ? tr(currentLocale(), "Все задачи этого урока выполнены — отличная работа! Повторения запланированы на следующие уроки.", "Tous les exercices de ce cours sont terminés. Les révisions sont prévues dans les prochains cours.", "كل تمارين الدرس اكتملت! المراجعات مخططة للدروس الجاية.")
             : lesson.reason === 'HARD_BANK_COMPLETE' ? tr(currentLocale(), "Ты решил все задачи hard-режима этого курса. Выключи hard-режим, чтобы вернуться к обычным задачам и повторам тем.", "Tu as résolu tous les exercices difficiles de ce cours. Désactive le mode difficile pour revenir aux exercices et révisions ordinaires.", "حليت كل تمارين الوضع الصعب. اقفل الوضع الصعب عشان ترجع للتمارين والمراجعات العادية.") : tr(currentLocale(), "Контент урока загружается.", "Le contenu du cours se charge.", "محتوى الدرس جاري تحميله.")
+  const total = lesson.task && !lesson.practice ? ahead.current + 1 : 0
+  const tasksText = (n: number) => tr(currentLocale(), `${n} ${plural(n, 'задача', 'задачи', 'задач')}`, `${n} exercice${n > 1 ? 's' : ''}`, `${n} تمارين`)
+  const lessonNote = !lesson.task || practice || lesson.retake ? null
+    : lesson.task.hard ? tr(currentLocale(), `сложная задача · +${XP.hardTask} XP`, `exercice difficile · +${XP.hardTask} XP`, `تمرين صعب · +${XP.hardTask} XP`)
+      : firstReading ? tr(currentLocale(), `новая тема · сначала лекция, потом ${tasksText(total)}`, `nouvelle notion · d’abord la leçon, puis ${tasksText(total)}`, `موضوع جديد · المحاضرة أول، بعدها ${tasksText(total)}`)
+        : skillProgress && skillProgress.completedIterations > 0 ? tr(currentLocale(), 'повторение темы', 'révision de la notion', 'مراجعة الموضوع') : tr(currentLocale(), 'новая тема', 'nouvelle notion', 'موضوع جديد')
+  const lecture = lesson.explanation && lesson.skill ? { title: lesson.skill.title, content: lesson.explanation.content, onOpen: openLecture } : undefined
   return <section className="lesson">
-    <div className="lesson-heading enter">
-      <div>
-        <p className="eyebrow">{course.title} {uiText("· Урок")} {lesson.lesson.number}{lesson.skill && !practice ? tr(currentLocale(), ` · Блок ${lesson.skill.blockNo}`, ` · Bloc ${lesson.skill.blockNo}`, ` · القسم ${lesson.skill.blockNo}`) : ''}</p>
+    <div className="lesson-bar enter">
+      <div className="lesson-name">
         <h1 className="display small">{title}</h1>
+        {lessonNote && <p className="muted">{lessonNote}</p>}
         {!!need && <p className="muted small practice-need">{practiceNeedText(need)}</p>}
       </div>
-      <div className="lesson-heading-actions">
+      {progress && <Hud progress={progress} />}
+      <div className="lesson-bar-actions">
         {free && practiceInfo && (practiceInfo.available || practiceDates.length > 0) && <button className="secondary" disabled={working} onClick={onPractice} title={tr(currentLocale(), `Одна задача как на аттестации, ${minutesText(practiceInfo.minutes)}, без оценки`, `Un exercice comme à l’évaluation, ${minutesText(practiceInfo.minutes)}, sans note`, `تمرين زي الامتحان، ${minutesText(practiceInfo.minutes)}، بدون درجة`)}><Icon name="award" size={16} /> {uiText("Тренировочная аттестация")}</button>}
         <button className="ghost" disabled={working} onClick={() => finish(lesson.lesson, !!lesson.task)}>{working ? <><Spinner /> {uiText("Завершаем…")}</> : <><Icon name="flag" size={16} /> {uiText("Завершить урок")}</>}</button>
       </div>
@@ -770,15 +787,13 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
         {lesson.retake.similar && <span className="retake-similar" title={uiText("Новых задач по этой теме пока нет — это та же история с другими числами")}>{uiText("похожая на решённую")}</span>}</span>
       <button className="ghost small-button" disabled={working} onClick={() => endRetake(lesson.retake!)}>{uiText("Закончить повторение")}</button>
     </div>}
-    {lesson.explanation && <article className="card explanation enter">
-      <h2 className="card-title"><span className="chip-icon"><Icon name="book" size={16} /></span> {uiText("Объяснение")}</h2>
-      <Markdown>{lesson.explanation.content}</Markdown>
-    </article>}
-    {lesson.task
-      ? <TaskWorkspace key={`${lesson.task.id}-${practice?.id ?? "lesson"}-${!!progress?.acceleratedMode}`} accelerated={!!progress?.acceleratedMode} task={lesson.task} skillProgress={lesson.retake || practice ? undefined : skillProgress} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
-        practiceEnds={practiceRunning ? practiceEnds : null} practice={practice} flushPractice={flushPractice} onPassed={practice ? practicePassed : undefined} />
-      : <div className="lesson-grid enter">
-        <article className={`card task empty-task ${finished ? 'done' : ''}`}>
+    {reading && lecture && <LecturePage title={lecture.title} content={lecture.content} tasks={total || null} again={!firstReading} onContinue={closeLecture} />}
+    {firstReading ? null : lesson.task
+      ? <div hidden={reading}><TaskWorkspace key={`${lesson.task.id}-${practice?.id ?? "lesson"}-${!!progress?.acceleratedMode}`} task={lesson.task} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
+        practiceEnds={practiceRunning ? practiceEnds : null} practice={practice} flushPractice={flushPractice} onPassed={passedHere} lecture={lecture}
+        list={practice ? undefined : <LessonTasks tasks={lesson.lessonTasks ?? []} current={lesson.task} solved={solvedHere} ahead={ahead.current} skill={lesson.skill?.title} progress={lesson.retake || lesson.task.hard ? undefined : skillProgress} accelerated={!!progress?.acceleratedMode} />} /></div>
+      : <div className="work no-tasks enter" hidden={reading}>
+        <article className={`task empty-task ${finished ? 'done' : ''}`}>
           {finished && <span className="empty-icon success"><Icon name={lesson.reason === 'COURSE_COMPLETE' ? 'award' : 'check'} size={28} /></span>}
           {lesson.reason === 'COURSE_COMPLETE' && <Burst trigger={1} />}
           <h2 className="title">{lesson.reason === 'COURSE_COMPLETE' ? uiText("Курс пройден") : finished ? uiText("Урок можно завершить") : uiText("Задача ещё не подготовлена")}</h2>
@@ -786,15 +801,35 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
           {retryable && <button className="secondary" onClick={refresh}><Icon name="refresh" /> {uiText("Повторить")}</button>}
           {(lesson.reason === 'NO_DUE_SKILL' || lesson.reason === 'COURSE_COMPLETE') && progress && <RetakeChoices progress={progress} onRetake={onRetake} />}
         </article>
-        <Chat llm={lesson.llm} request={request} />
+        <aside className="help"><Chat llm={lesson.llm} request={request} /></aside>
       </div>}
   </section>
+}
+
+/** The lesson's tasks beside the current one: solved, current, and how many are still ahead in this repetition. */
+function LessonTasks({ tasks, current, solved, ahead, skill, progress, accelerated }: { tasks: LessonOutlineTask[]; current: Task; solved: boolean; ahead: number; skill?: string; progress?: SkillProgress; accelerated: boolean }) {
+  const rows = tasks.some(t => t.id === current.id) ? tasks : [...tasks, { id: current.id, title: current.title, skillTitle: skill ?? null, passed: false, extra: false }]
+  const total = accelerated ? 2 : ITERATIONS
+  const completed = Math.min(progress?.completedIterations ?? 0, total)
+  const [stop] = useState(completed)
+  return <aside className="lesson-tasks" aria-label={tr(currentLocale(), 'Задачи урока', 'Exercices du cours', 'تمارين الدرس')}>
+    {progress && <div className="lesson-route"><Route total={total} done={stop} current={stop} label={tr(currentLocale(), `Повторение ${Math.min(stop + 1, total)} из ${total}`, `Étape ${Math.min(stop + 1, total)} sur ${total}`, `المرحلة ${Math.min(stop + 1, total)} من ${total}`)} />
+      <small>{tr(currentLocale(), `повторение ${Math.min(stop + 1, total)} из ${total}`, `étape ${Math.min(stop + 1, total)} sur ${total}`, `المرحلة ${Math.min(stop + 1, total)} من ${total}`)}</small></div>}
+    <ol>{rows.map((task, i) => {
+      const now = task.id === current.id, passed = task.passed || (now && solved)
+      return <li key={task.id} className={now ? 'now' : passed ? 'passed' : ''} aria-current={now ? 'step' : undefined}>
+        {task.skillTitle && task.skillTitle !== rows[i - 1]?.skillTitle && <small className="lesson-tasks-topic">{task.skillTitle}</small>}
+        <span className="task-number">{i + 1}</span><span className="task-name">{task.title}</span>
+        {passed ? <span className="task-mark ok"><Icon name="check" size={16} /><span className="sr-only">{tr(currentLocale(), 'решена', 'résolu', 'محلول')}</span></span> : now ? <span className="task-mark dot" aria-hidden="true" /> : null}</li>
+    })}
+    {Array.from({ length: ahead }, (_, i) => <li key={`ahead-${i}`} className="ahead"><span className="task-number">{rows.length + i + 1}</span><span className="task-name">{tr(currentLocale(), 'Следующая задача', 'Exercice suivant', 'التمرين الجاي')}</span><span className="task-mark"><Icon name="lock" size={15} /></span></li>)}</ol>
+  </aside>
 }
 
 type ConsoleState = { run: ConsoleRun; origin: ConsoleOrigin }
 
 /** practiceEnds — while a practice's timer runs (client clock): the hint is hidden and the assistant closed; onPassed — the task was accepted. */
-function TaskWorkspace({ task, accelerated, skillProgress, llm, request, onNext, onProgress, practiceEnds, practice, flushPractice, onPassed }: { task: Task; accelerated: boolean; skillProgress?: SkillProgress; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; practice?: Practice; flushPractice: React.MutableRefObject<(() => Promise<boolean>) | null>; onPassed?: () => void }) {
+function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, practice, flushPractice, onPassed, lecture, list }: { lecture?: { title: string; content: string; onOpen: () => void }; list?: ReactNode; task: Task; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; practice?: Practice; flushPractice: React.MutableRefObject<(() => Promise<boolean>) | null>; onPassed?: () => void }) {
   const course = useCourse()
   const starter = task.starterCode || course.fallback
   // The code survives a reload or a re-login: a draft in this browser, per user and task, until the task is accepted.
@@ -863,27 +898,35 @@ function TaskWorkspace({ task, accelerated, skillProgress, llm, request, onNext,
   const [screen, setScreen] = useState<ConsoleState | null>(null)
   // «Разобрать с помощником»: the check says why a solution was rejected, the assistant helps to understand it.
   const [prefill, setPrefill] = useState<{ text: string; nonce: number } | undefined>()
-  const askAssistant = useCallback((text: string) => setPrefill({ text, nonce: Date.now() }), [])
+  const [side, setSide] = useState<'lecture' | 'chat'>(lecture ? 'lecture' : 'chat')
+  /** A phone shows one of the three at a time; a wide screen shows the task and the side panel together. */
+  const [pane, setPane] = useState<'task' | 'help'>('task')
+  const askAssistant = useCallback((text: string) => { setSide('chat'); setPane('help'); setPrefill({ text, nonce: Date.now() }) }, [])
   const practiceRunning = practiceEnds != null
-  return <div className="lesson-grid enter">
-    <TaskEditor task={task} accelerated={accelerated} skillProgress={skillProgress} code={code} onCodeChange={updateCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
+  const showSide = (value: 'lecture' | 'chat') => { setSide(value); setPane('help') }
+  const lectureTab = tr(currentLocale(), 'Лекция', 'Leçon', 'المحاضرة'), chatTab = tr(currentLocale(), 'Помощник', 'Assistant', 'المساعد')
+  return <div className={`work enter ${list ? '' : 'no-tasks'}`} data-pane={pane}>
+    <div className="work-tabs" role="group" aria-label={uiText("Урок")}>
+      <button type="button" aria-pressed={pane === 'task'} onClick={() => setPane('task')}>{uiText("Задача")}</button>
+      {lecture && <button type="button" aria-pressed={pane === 'help' && side === 'lecture'} onClick={() => showSide('lecture')}>{lectureTab}</button>}
+      <button type="button" aria-pressed={pane === 'help' && side === 'chat'} onClick={() => showSide('chat')}>{chatTab}</button>
+    </div>
+    {list}
+    <TaskEditor task={task} code={code} onCodeChange={updateCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
       restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} practiceSave={practice ? { status: saveStatus, retry: () => void flush(), flush } : undefined} />
-    <Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} />
+    <aside className="help">
+      {lecture && <div className="help-tabs" role="group" aria-label={tr(currentLocale(), 'Справка', 'Aide', 'المساعدة')}>
+        <button type="button" aria-pressed={side === 'lecture'} onClick={() => setSide('lecture')}>{lectureTab}</button>
+        <button type="button" aria-pressed={side === 'chat'} onClick={() => setSide('chat')}>{chatTab}</button></div>}
+      {lecture && <div hidden={side !== 'lecture'}><LecturePanel title={lecture.title} content={lecture.content} onOpenPage={lecture.onOpen} /></div>}
+      <div className="help-chat" hidden={side !== 'chat'}><Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} shown={side === 'chat'} /></div>
+    </aside>
   </div>
 }
 
-function IterationSteps({ done, iteration, pulse, accelerated }: { done: number; iteration: number; pulse: boolean; accelerated: boolean }) {
-  const tasks = iterationTasks(iteration - 1, accelerated)
-  const total = accelerated ? 2 : ITERATIONS
-  return <div className="steps" aria-label={tr(currentLocale(), `Итерация ${iteration} из ${total}, решено ${done} из ${tasks}`, `Étape ${iteration} sur ${total}, ${done} exercices résolus sur ${tasks}`, `المرحلة ${iteration} من ${total}، حليت ${done} من ${tasks}`)}>
-    <span className="steps-label">{uiText("Итерация")} {iteration}/{total}</span>
-    <span className="steps-track">{Array.from({ length: tasks }, (_, i) => <i key={i} className={`${i < done ? 'on' : ''} ${pulse && i === done - 1 ? 'pop' : ''}`} />)}</span>
-  </div>
-}
-
-function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, request, onNext, onProgress, console: screen, onConsole, onAskAssistant, restored, onStartOver, onAccepted, hideHint, practiceSave }: {
-  task: Task; accelerated: boolean; skillProgress?: SkillProgress; code: string; onCodeChange: (code: string) => void; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void
-  console: ConsoleState | null; onConsole: (console: ConsoleState) => void; onAskAssistant?: (text: string) => void
+function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, console: screen, onConsole, onAskAssistant, restored, onStartOver, onAccepted, hideHint, practiceSave }: {
+  task: Task; code: string; onCodeChange: (code: string) => void; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void
+  console: ConsoleState | null; onConsole: (console: ConsoleState | null) => void; onAskAssistant?: (text: string) => void
   /** The code came from this browser's draft; «Начать заново» goes back to the starter. onAccepted — the draft is no longer needed. */
   restored: boolean; onStartOver: () => void; onAccepted: () => void
   /** A practice's timer runs: the statement's «Подсказка» section is not shown. */
@@ -900,8 +943,6 @@ function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, requ
   const course = useCourse()
   const activity = useContext(LessonActivity)
   const editActivity = useContext(LessonEdit)
-  // Snapshot the step on mount: after the iteration closes the server resets successes to 0, but this task still was step 3 of 3.
-  const [step] = useState(() => { const completed = skillProgress?.completedIterations ?? 0; return { done: Math.min(skillProgress?.iterationSuccesses ?? 0, iterationTasks(completed, accelerated) - 1), iteration: Math.min(completed + 1, accelerated ? 2 : ITERATIONS) } })
   async function submit() {
     setSending(true)
     if (practiceSave && !await practiceSave.flush()) { setSending(false); return }
@@ -932,44 +973,43 @@ function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, requ
   useEffect(() => { if (attempt) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [attempt, tries])
   const passed = !!attempt?.passed
   const ask = () => onAskAssistant?.(tr(currentLocale(), `Мою отправку не приняли. Вот что сказала проверка:\n\n${attempt?.output ?? ''}\n\nПомоги понять, в чём ошибка, но не пиши готовое решение.`, `Ma soumission n’a pas été acceptée. Voici le résultat de la vérification :\n\n${attempt?.output ?? ''}\n\nAide-moi à comprendre l’erreur sans écrire la solution complète.`, `حلي ما اتقبل. دي نتيجة الفحص:\n\n${attempt?.output ?? ''}\n\nساعدني أفهم الخطأ بدون ما تكتب الحل كامل.`))
-  const statement = hideHint ? withoutHint(task.statement) : task.statement
-  const hintHidden = hideHint && statement !== task.statement.trimEnd()
-  return <section className={`card task ${passed ? 'is-passed' : ''} ${task.hard ? 'hard-task' : ''}`}>
-    <div className="task-head">
-      {task.hard
-        ? <span className="task-tag hard"><Icon name="flame" size={14} /> {uiText("Hard · задача")} {step.done + 1}</span>
-        : <span className="task-tag"><Icon name="code" size={14} /> {uiText("Задача")} {step.done + 1}</span>}
-      {skillProgress && <IterationSteps done={step.done + (passed ? 1 : 0)} iteration={step.iteration} pulse={passed} accelerated={accelerated} />}
+  const { text, expected, hint } = useMemo(() => splitStatement(task.statement), [task.statement])
+  const [hintOpen, setHintOpen] = useState(false)
+  return <section className={`task ${passed ? 'is-passed' : ''} ${task.hard ? 'hard-task' : ''}`}>
+    <div className="task-head"><h2 className="title">{task.title}</h2>
+      {task.integrative && <span className="integ-chip" title={uiText("Тема урока вместе с тем, что ты уже прошёл, — как на аттестации")}>{uiText("Комплексная задача")}</span>}
+      {hint && !hideHint && <button type="button" className="ghost small-button hint-button" aria-expanded={hintOpen} onClick={() => setHintOpen(open => !open)}>{hintOpen ? tr(currentLocale(), 'Скрыть подсказку', 'Masquer l’indice', 'أخفِ التلميح') : tr(currentLocale(), 'Подсказка', 'Indice', 'تلميح')}</button>}
     </div>
     {task.redo && <p className="redo-note"><Icon name="refresh" size={15} /> {uiText("Преподаватель попросил решить эту задачу заново — прежнее решение не засчитано.")}</p>}
-    <h2 className="title">{task.integrative && <span className="integ-chip"><Icon name="target" size={13} /> {uiText("Комплексная задача")}</span>}{task.title}</h2>
-    {task.integrative && <p className="integ-note">{uiText("Тема урока вместе с тем, что ты уже прошёл, — как на аттестации")}</p>}
-    <Markdown>{statement}</Markdown>
-    {hintHidden && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
+    <Markdown>{text}</Markdown>
+    {hintOpen && hint && !hideHint && <div className="hint-box"><Markdown>{hint}</Markdown></div>}
+    {hint && hideHint && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
+    {expected && <div className="expected"><h3>{tr(currentLocale(), 'Должно получиться', 'Résultat attendu', 'المفروض يطلع')}</h3>{expected.before && <Markdown>{expected.before}</Markdown>}<pre className="output-box">{expected.output || ' '}</pre>{expected.after && <Markdown>{expected.after}</Markdown>}</div>}
     {restored && !passed && <p className="draft-note" role="status"><Icon name="refresh" size={15} /><span>{practiceSave ? tr(currentLocale(), "Восстановлен твой код.", "Ton code a été restauré.", "تم استرجاع كودك.") : uiText("Восстановлен твой код — он сохранился в этом браузере.")}</span>
       <button type="button" className="ghost small-button" onClick={() => { if (window.confirm(tr(currentLocale(), "Вернуть начальный код задачи? Твой код будет удалён.", "Restaurer le code initial ? Ton code sera supprimé.", "ترجع الكود المبدئي؟ الكود الحالي حيتحذف."))) onStartOver() }}>{uiText("Начать заново")}</button></p>}
-    <div className="code-label"><span>{uiText("Решение на")} {course.title}</span><CodeMirror className="code-editor" value={code} height="clamp(18rem, 48vh, 32rem)" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { setStyleCheck(null); onCodeChange(value); editActivity() }} editable={!passed && !sending} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} /></div>
+    <div className="editor-box"><CodeMirror className="code-editor" value={code} height="auto" minHeight="13rem" maxHeight="34rem" extensions={EDITOR_EXTENSIONS[course.id]} onChange={value => { setStyleCheck(null); onCodeChange(value); editActivity() }} editable={!passed && !sending} aria-label={tr(currentLocale(), `Редактор решения на ${course.title}`, `Éditeur de solution ${course.title}`, `محرر الحل بلغة ${course.title}`)} />
     {practiceSave && practiceSave.status !== 'idle' && !passed && <p className="practice-save-status muted small" role="status">{practiceSave.status === 'saving' ? tr(currentLocale(), 'Сохраняем код…', 'Enregistrement du code…', 'جاري حفظ الكود…') : practiceSave.status === 'error' ? <>{tr(currentLocale(), 'Не удалось сохранить на сервере. Проверь соединение и повтори.', 'Échec de l’enregistrement sur le serveur. Vérifie la connexion et réessaie.', 'تعذر الحفظ في الخادم. تأكد من الاتصال وحاول تاني.')} <button type="button" className="ghost small-button" onClick={practiceSave.retry}>{tr(currentLocale(), 'Повторить', 'Réessayer', 'حاول تاني')}</button></> : tr(currentLocale(), 'Код сохранён', 'Code enregistré', 'تم حفظ الكود')}</p>}
     {task.hard && !passed && <label className="stdin-field">
       <span>{uiText("Входные данные для «Запустить»")}</span>
       <textarea value={stdin} onChange={e => setStdin(e.target.value)} rows={3} spellCheck={false} placeholder="Например, ввод из примера в условии" />
     </label>}
     <div className="task-actions">
-      {passed
-        ? <button className="reward big" onClick={onNext}>{uiText("Следующая задача")} <Icon name="arrow" /></button>
+      {passed ? <span className="muted small">{tries > 1 ? tr(currentLocale(), `решено с ${tries}-й попытки`, `résolu à la tentative ${tries}`, `اتحل في المحاولة ${tries}`) : tr(currentLocale(), 'решено с первой попытки', 'résolu du premier coup', 'اتحل من أول محاولة')}</span>
         : <>
-          <button className="primary big" disabled={sending || running || !code.trim()} onClick={submit}>{sending ? <><Spinner /> {uiText("Проверяем…")}</> : <><Icon name="play" size={16} /> {uiText("Отправить на проверку")}</>}</button>
-          <button className="ghost big" disabled={sending || running || !code.trim()} onClick={run} title={uiText("Запустить программу и посмотреть вывод. Попытка не засчитывается.")}>{running ? <><Spinner /> {uiText("Запускаем…")}</> : <><Icon name="terminal" size={16} /> {uiText("Запустить")}</>}</button>
+          <button className="ghost" disabled={sending || running || !code.trim()} onClick={run} title={uiText("Запустить программу и посмотреть вывод. Попытка не засчитывается.")}>{running ? <><Spinner /> {uiText("Запускаем…")}</> : <><Icon name="play" size={16} /> {uiText("Запустить")}</>}</button>
+          <button className="primary" disabled={sending || running || !code.trim()} onClick={submit}>{sending ? <><Spinner /> {uiText("Проверяем…")}</> : <><Icon name="send" size={16} /> {uiText("Отправить на проверку")}</>}</button>
+          <span className="muted small task-tries">{tries > 0 && `${tr(currentLocale(), 'попытка', 'tentative', 'المحاولة')} ${tries}`}{!practiceSave && <>{tries > 0 && ' · '}{tr(currentLocale(), 'код сохраняется сам', 'code enregistré automatiquement', 'الكود بتحفظ براهو')}</>}</span>
         </>}
-      {tries > 0 && !passed && <span className="muted small">{uiText("Попытка")} {tries}</span>}
-    </div>
+    </div></div>
     <CodeStyleWarnings warnings={styleCheck?.code === code ? styleCheck.warnings : []} />
     {attempt && <div ref={resultRef} key={tries} className={`result ${passed ? 'success' : 'failed'}`} role="status">
       {passed && <Burst trigger={tries} />}
       <div className="result-head">
         <span className="result-icon"><Icon name={passed ? 'check' : 'x'} size={18} /></span>
-        <b>{passed ? uiText("Решение принято!") : uiText("Пока не проходит — это нормально")}</b>
+        <b>{passed ? uiText("Решение принято!") : attempt.mismatch ? mismatchTitle(attempt.mismatch) : uiText("Пока не проходит — это нормально")}</b>
         {passed && <span className={`xp-gain ${task.hard ? 'hard' : ''}`}>+{task.hard ? XP.hardTask : XP.task} XP</span>}
+        {passed ? <button className="primary" onClick={onNext}>{uiText("Следующая задача")} <Icon name="arrow" /></button>
+          : <button type="button" className="link" onClick={() => setAttempt(null)}>{tr(currentLocale(), 'Скрыть', 'Masquer', 'إخفاء')}</button>}
       </div>
       {attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}
       {attempt.review
@@ -982,20 +1022,42 @@ function TaskEditor({ task, accelerated, skillProgress, code, onCodeChange, requ
           </>}
       {!passed && onAskAssistant && <button type="button" className="ghost small-button ask-assistant" onClick={ask}><Icon name="chat" size={15} /> {uiText("Разобрать с помощником")}</button>}
     </div>}
-    {screen && (!passed || screen.origin === 'attempt') && <ConsolePanel ref={consoleRef} key={`${screen.origin}-${runs}-${tries}`} run={screen.run} origin={screen.origin} language={course.id} />}
+    {screen && (!passed || screen.origin === 'attempt') && <ConsolePanel ref={consoleRef} key={`${screen.origin}-${runs}-${tries}`} run={screen.run} origin={screen.origin} language={course.id} onHide={() => onConsole(null)} />}
   </section>
 }
 
-/** A wrong output next to the expected one, line by line, with line breaks and trailing spaces made visible. */
+/** Where a wrong output leaves the expected one: the first line that differs, and whether a line is missing, extra or changed. */
+function firstDifference({ expected, actual }: OutputMismatch) {
+  const need = expected.replace(/\n$/, '').split('\n'), got = actual ? actual.replace(/\n$/, '').split('\n') : []
+  let at = 0
+  while (at < need.length && at < got.length && need[at] === got[at]) at++
+  const tail = (a: string[], b: string[]) => a.length === b.length && a.every((line, i) => line === b[i])
+  const kind = at === need.length && at === got.length ? 'end' : tail(need.slice(at + 1), got.slice(at)) ? 'missing' : tail(need.slice(at), got.slice(at + 1)) ? 'extra' : 'changed'
+  return { need, got, at, kind }
+}
+const mismatchTitle = (mismatch: OutputMismatch) => {
+  const { need, got, at, kind } = firstDifference(mismatch)
+  const short = (line: string) => line.length > 40 ? `${line.slice(0, 40)}…` : line
+  if (!got.length) return tr(currentLocale(), 'Программа ничего не вывела', 'Le programme n’a rien affiché', 'البرنامج ما طبع أي حاجة')
+  if (kind === 'missing' && need[at]) return tr(currentLocale(), `Не хватает строки «${short(need[at])}»`, `Il manque la ligne « ${short(need[at])} »`, `ناقص السطر «${short(need[at])}»`)
+  if (kind === 'extra' && got[at]) return tr(currentLocale(), `Лишняя строка «${short(got[at])}»`, `Ligne en trop : « ${short(got[at])} »`, `سطر زائد «${short(got[at])}»`)
+  if (need.length === 1 && got.length === 1 && kind !== 'end') return tr(currentLocale(), 'Вывод не совпал', 'La sortie est différente', 'الناتج ما مطابق')
+  if (kind === 'end') return tr(currentLocale(), 'Отличается конец вывода', 'La fin de la sortie est différente', 'نهاية الناتج مختلفة')
+  return tr(currentLocale(), `Отличается строка ${at + 1}`, `La ligne ${at + 1} est différente`, `السطر ${at + 1} مختلف`)
+}
+
+/** A wrong output next to the expected one; the first difference is marked, trailing spaces are visible. */
 function OutputCompare({ mismatch }: { mismatch: OutputMismatch }) {
-  const visible = (text: string) => text.length ? text.replace(/ +$/gm, m => '·'.repeat(m.length)).replace(/\n/g, '↵\n') : '(пусто)'
+  const { need, got, at, kind } = firstDifference(mismatch)
+  const spaces = [mismatch.expected, mismatch.actual].some(text => / +$/m.test(text))
+  const show = (lines: string[], mark: boolean, tone: string) => lines.length ? lines.map((line, i) => <span key={i} className={mark && i === at ? tone : ''}>{line.replace(/ +$/, m => '·'.repeat(m.length)) || ' '}{'\n'}</span>) : tr(currentLocale(), '(пусто)', '(vide)', '(فاضي)')
   return <div className="output-compare">
-    <p className="review-summary">{uiText("Вывод программы отличается от нужного.")}</p>
     <div className="compare-grid">
-      <div><small>{uiText("Нужно")}</small><pre>{visible(mismatch.expected)}</pre></div>
-      <div><small>{uiText("Твоя программа")}</small><pre>{visible(mismatch.actual)}</pre></div>
+      <div><small>{tr(currentLocale(), 'Ожидалось', 'Attendu', 'المتوقع')}</small><pre className="output-box">{show(need, kind !== 'extra', 'line-missing')}</pre></div>
+      <div><small>{uiText("Твоя программа")}</small><pre className="output-box">{show(got, true, 'line-wrong')}</pre></div>
     </div>
-    <p className="muted small">{uiText("↵ — перевод строки, · — пробел в конце строки.")}</p>
+    {kind === 'end' ? <p className="muted small">{mismatch.actual.endsWith('\n') ? tr(currentLocale(), 'В конце лишний перевод строки.', 'Il y a un retour à la ligne en trop à la fin.', 'في سطر جديد زائد في النهاية.') : tr(currentLocale(), 'В конце не хватает перевода строки.', 'Il manque un retour à la ligne à la fin.', 'ناقص سطر جديد في النهاية.')}</p>
+      : spaces && <p className="muted small">{tr(currentLocale(), '· — пробел в конце строки.', '· — espace en fin de ligne.', '· — مسافة في نهاية السطر.')}</p>}
   </div>
 }
 
@@ -1025,7 +1087,7 @@ const HELP_REQUESTS = [
 ] as const
 
 /** lockedUntil — a practice's timer runs until then (client clock): the composer gives way to «Помощник откроется, когда выйдет время». */
-function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, lockedUntil }: { llm?: LlmStatus; request: Request; taskId?: Id; sourceCode?: string; consoleOutput?: string; prefill?: { text: string; nonce: number }; lockedUntil?: number | null }) {
+function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, lockedUntil, shown = true }: { shown?: boolean; llm?: LlmStatus; request: Request; taskId?: Id; sourceCode?: string; consoleOutput?: string; prefill?: { text: string; nonce: number }; lockedUntil?: number | null }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]); const [text, setText] = useState(''); const [status, setStatus] = useState<LlmStatus | undefined>(llm); const [sending, setSending] = useState(false)
   /** The server still holds the assistant for a practice (its clock is ahead of this one): its message, the question stays in the box. */
   const [held, setHeld] = useState('')
@@ -1049,7 +1111,7 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
     const timer = setTimeout(() => { sync() }, Math.min(quota.retryAfterSeconds, 3600) * 1000 + 1000)
     return () => clearTimeout(timer)
   }, [quota?.retryAfterSeconds, sync])
-  useEffect(() => { const list = listRef.current; if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }) }, [messages, sending])
+  useEffect(() => { const list = listRef.current; if (list) list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }) }, [messages, sending, shown])
   async function send(content: string, fromComposer: boolean) {
     content = content.trim(); if (!content || sending || !status?.available || quota?.retryAfterSeconds || lockedUntil != null) return
     const localId = `local-${Date.now()}`
@@ -1091,10 +1153,9 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
     const [ru, fr, ar] = HELP_REQUESTS[index]
     send(tr(currentLocale(), ru, fr, ar), false)
   }
-  return <aside className="card chat">
+  return <section className="chat" aria-label={uiText("Учебный помощник")}>
     <div className="chat-head">
-      <span className="bot-avatar" aria-hidden="true"><Icon name="sparkle" size={18} /></span>
-      <div><h2 className="card-title">{uiText("Учебный помощник")}</h2><small className={`presence ${unavailable || locked ? 'off' : 'on'}`}>{unavailable ? uiText("Недоступен") : locked ? uiText("Закрыт до конца времени") : uiText("На связи")}</small></div>
+      <div><small className={`presence ${unavailable || locked ? 'off' : 'on'}`}>{unavailable ? uiText("Недоступен") : locked ? uiText("Закрыт до конца времени") : uiText("На связи")}{taskId !== undefined && !unavailable && !locked && <span className="muted"> · {tr(currentLocale(), 'видит твой код', 'voit ton code', 'شايف كودك')}</span>}</small></div>
     </div>
     <div className="messages" ref={listRef} aria-live="polite">
       {messages.length ? messages.map(m => <div key={m.id} className={`message ${m.role.toLowerCase()}`}><Markdown>{m.content}</Markdown><small>{m.role === 'STUDENT' ? uiText("Ты") : uiText("Помощник")} · {fmt(m.createdAt)}</small></div>)
@@ -1104,7 +1165,6 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
     {unavailable ? <p className="muted small chat-off">{unavailable}</p>
       : locked ? <p className="chat-off practice-lock"><Icon name="lock" size={15} /><span>{uiText("Помощник откроется, когда выйдет время — через")} <PracticeClock endsAt={lockedUntil} /></span></p>
       : <form onSubmit={e => { e.preventDefault(); send(text, true) }} className="composer">
-      {taskId !== undefined && <p className="chat-code-note"><Icon name="code" size={13} /> {uiText("Помощник видит текущий код из редактора")}</p>}
       {taskId !== undefined && <button type="button" className="ghost small-button" disabled={sending || limited || !status?.available} onClick={askForHelp}><Icon name="sparkle" size={15} /> {tr(currentLocale(), 'Попросить помощь', 'Demander de l’aide', 'أطلب مساعدة')}</button>}
       <div className="composer-row">
         <textarea ref={composer} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder={dayLimited ? tr(currentLocale(), 'Лимит сообщений исчерпан', 'Limite de messages atteinte', 'وصلت حد الرسائل') : limited ? tr(currentLocale(), 'Следующее сообщение — чуть позже', 'Prochain message un peu plus tard', 'الرسالة الجاية بعد شوية') : tr(currentLocale(), 'Опиши, где возникло затруднение…', 'Décris ce qui te pose problème…', 'اشرح وين واجهتك الصعوبة…')} aria-label={tr(currentLocale(), 'Ваш вопрос учебному помощнику', 'Votre question à l’assistant', 'سؤالك للمساعد')} rows={2} disabled={limited} />
@@ -1114,16 +1174,16 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
         : dayLimited ? <p className="quota-note limited">{uiText("Лимит сообщений помощнику исчерпан. Снова можно через")} {Math.max(1, Math.ceil(quota!.retryAfterSeconds / 60))} {uiText("мин. — а пока перечитай объяснение или спроси преподавателя.")}</p>
         : limited && nextAt !== null && <p className="quota-note" role="status">{tr(currentLocale(), 'Следующее сообщение — через', 'Prochain message dans', 'الرسالة الجاية بعد')} <ChatWait until={nextAt} /> · {tr(currentLocale(), `помощнику можно писать раз в ${Math.round(quota!.intervalSeconds / 60) || 1} мин.`, `un message toutes les ${Math.round(quota!.intervalSeconds / 60) || 1} min`, `رسالة كل ${Math.round(quota!.intervalSeconds / 60) || 1} دقيقة`)}</p>}
     </form>}
-  </aside>
+  </section>
 }
 
 /** The student's tabs; on a phone the short titles. */
 type StudentTab = 'lesson' | 'topics' | 'grades' | 'achievements'
-const STUDENT_TABS: { id: StudentTab; icon: Parameters<typeof Icon>[0]['name']; title: string; short: string }[] = [
-  { id: 'lesson', icon: 'code', title: 'Текущий урок', short: 'Урок' },
-  { id: 'topics', icon: 'chart', title: 'Темы', short: 'Темы' },
-  { id: 'grades', icon: 'award', title: 'Оценки и план', short: 'Оценки' },
-  { id: 'achievements', icon: 'star', title: 'Достижения', short: 'Награды' },
+const STUDENT_TABS: { id: StudentTab; title: string; short: string }[] = [
+  { id: 'lesson', title: 'Урок', short: 'Урок' },
+  { id: 'topics', title: 'Темы', short: 'Темы' },
+  { id: 'grades', title: 'Оценки и план', short: 'Оценки' },
+  { id: 'achievements', title: 'Достижения', short: 'Награды' },
 ]
 
 const TOPIC_FILTERS: { id: 'todo' | 'confirmed' | 'mastered' | 'all'; label: string; match: (state: SkillState) => boolean }[] = [
@@ -1137,41 +1197,70 @@ const TOPIC_FILTERS: { id: 'todo' | 'confirmed' | 'mastered' | 'all'; label: str
 type Ongoing = 'practice' | 'retake' | null
 function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, ongoing, practiceDates, onPractice }: { progress: Progress | null; onModeChange: (enabled: boolean) => void; modeBusy: boolean; onRetake: (skillCode: string) => void; lessonOpen: boolean; ongoing: Ongoing; practiceDates: string[]; onPractice: () => void }) {
   const [filter, setFilter] = useState<(typeof TOPIC_FILTERS)[number]['id']>('todo')
-  const course = useCourse()
   if (!progress) return <section><h1 className="display small">{uiText("Темы")}</h1><div className="sk sk-card" /></section>
   const level = experience(progress)
   const counts = Object.fromEntries(TOPIC_FILTERS.map(f => [f.id, progress.skills.filter(skill => f.match(skillState(skill))).length]))
   const active = TOPIC_FILTERS.find(f => f.id === filter)!
   const skills = progress.skills.filter(skill => active.match(skillState(skill)))
-  const coverage = level.topics ? Math.round((level.closed / level.topics) * 100) : 0
+  const blocks = [...new Set(skills.map(skill => skill.blockNo ?? 0))].map(no => ({ no, shown: skills.filter(s => (s.blockNo ?? 0) === no), all: progress.skills.filter(s => (s.blockNo ?? 0) === no) }))
+  const working = progress.skills.filter(skill => skillState(skill) === 'started').sort((a, b) => (a.dueIn ?? 0) - (b.dueIn ?? 0))
+  const when = (n: number) => n === 0 ? lessonOpen ? tr(currentLocale(), 'Сейчас', 'Maintenant', 'هسع') : tr(currentLocale(), 'Следующий урок', 'Prochain cours', 'الدرس الجاي')
+    : n === 1 ? tr(currentLocale(), 'Через урок', 'Dans un cours', 'بعد درس') : tr(currentLocale(), `Через ${n} ${plural(n, 'урок', 'урока', 'уроков')}`, `Dans ${n} cours`, `بعد ${n} دروس`)
+  const open = progress.session?.date ? <StudentSessionCard session={progress.session} /> : null
   return <section className="progress-page">
-    <h1 className="display small">{uiText("Темы ·")} {course.title}</h1>
-    <div className="card accelerated-mode">
-      <div><b>{tr(currentLocale(), 'Ускоренный режим', 'Mode accéléré', 'الوضع السريع')}</b>
-        <p className="muted small">{tr(currentLocale(), 'Две итерации по одной задаче вместо трёх итераций (3, 2 и 1 задача). Режим действует сразу; закрытые темы остаются закрытыми.', 'Deux étapes d’un exercice au lieu de trois étapes (3, 2 et 1 exercice). Le changement prend effet immédiatement ; les notions terminées restent terminées.', 'مرحلتان، في كل واحدة تمرين واحد، بدل ثلاث مراحل (3 و2 و1 تمرين). التغيير بيسري فوراً، والمواضيع المكتملة بتبقى مكتملة.')}</p></div>
-      <button type="button" className={`switch ${progress.acceleratedMode ? 'on' : ''}`} role="switch" aria-checked={!!progress.acceleratedMode} aria-label={tr(currentLocale(), 'Ускоренный режим', 'Mode accéléré', 'الوضع السريع')} disabled={modeBusy} onClick={() => onModeChange(!progress.acceleratedMode)}><span /></button>
+    <h1 className="display small">{uiText("Темы")}</h1>
+    <dl className="facts">
+      <div><dt>{tr(currentLocale(), 'закрыто тем', 'notions terminées', 'موضوع مكتمل')}</dt><dd>{level.closed} {tr(currentLocale(), 'из', 'sur', 'من')} {level.topics}</dd></div>
+      <div><dt>{tr(currentLocale(), 'освоено практикой', 'acquises par la pratique', 'مكتمل بالتدريب')}</dt><dd>{level.mastered}</dd></div>
+      <div><dt>{tr(currentLocale(), 'подтвердила диагностика', 'validées par le diagnostic', 'أكدها التشخيص')}</dt><dd>{level.confirmed}</dd></div>
+      <div><dt>{tr(currentLocale(), 'решено задач', 'exercices résolus', 'تمرين محلول')}</dt><dd>{level.solved}</dd></div>
+      <div><dt>{level.diagnosticXp ? tr(currentLocale(), `опыт, ${level.diagnosticXp} за диагностику`, `expérience, dont ${level.diagnosticXp} du diagnostic`, `خبرة، ${level.diagnosticXp} من التشخيص`) : tr(currentLocale(), 'опыт', 'expérience', 'خبرة')}</dt><dd>{level.xp} XP</dd></div>
+    </dl>
+    <div className={`topics-layout ${open || progress.attestationPractice ? '' : 'single'}`}>
+      <div className="topics-main">
+        {working.length > 0 && <>
+          <h2 className="title">{tr(currentLocale(), 'Сейчас в работе', 'En cours', 'شغال عليها')}</h2>
+          <table className="rows"><tbody>{working.map(skill => <tr key={skill.skillCode}>
+            <td className="topic-when">{skill.dueIn != null && <b>{when(skill.dueIn)}</b>}</td><td><b>{skill.title}</b></td>
+            <td><TopicRoute skill={skill} accelerated={!!progress.acceleratedMode} /></td>
+            <td className="end muted small tabular">{tr(currentLocale(), `задачи ${skill.iterationSuccesses} из ${iterationTasks(skill.completedIterations, progress.acceleratedMode)}`, `exercices ${skill.iterationSuccesses} sur ${iterationTasks(skill.completedIterations, progress.acceleratedMode)}`, `التمارين ${skill.iterationSuccesses} من ${iterationTasks(skill.completedIterations, progress.acceleratedMode)}`)}</td>
+          </tr>)}</tbody></table>
+        </>}
+        <div className="topics-tools">
+          <div className="topic-filters" role="tablist" aria-label={uiText("Темы")}>{TOPIC_FILTERS.map(f => <button key={f.id} role="tab" aria-selected={f.id === filter} className={f.id === filter ? 'active' : ''} onClick={() => setFilter(f.id)}>
+            {uiText(f.label)}<span className="tabular">{counts[f.id]}</span></button>)}</div>
+        </div>
+        {skills.some(skillClosed) && <RetakeLagHint progress={progress} />}
+        {!skills.length && <p className="muted">{filter === 'todo' ? uiText("Все темы закрыты — практикой или диагностикой. Отличная работа!") : filter === 'confirmed' ? uiText("Диагностика пока не подтвердила ни одной темы.") : tr(currentLocale(), 'Пока ни одна тема не освоена полностью: для этого нужно завершить все повторения на разных уроках.', 'Aucune notion n’est encore entièrement maîtrisée : termine toutes les étapes dans des cours différents.', 'لسه ما أتقنت أي موضوع بالكامل: لازم تكمل كل المراحل في دروس مختلفة.')}</p>}
+        {blocks.map(block => <section key={block.no} className="topic-block">
+          <h2 className="topic-block-head">{tr(currentLocale(), `Блок ${block.no}`, `Bloc ${block.no}`, `القسم ${block.no}`)}<small className="muted">{tr(currentLocale(), `${block.all.filter(skillClosed).length} из ${block.all.length} закрыто`, `${block.all.filter(skillClosed).length} sur ${block.all.length} terminées`, `${block.all.filter(skillClosed).length} من ${block.all.length} مكتمل`)}</small></h2>
+          {block.shown.map(skill => <TopicRow key={skill.skillCode} skill={skill} accelerated={!!progress.acceleratedMode} retake={progress.retakes?.find(r => r.skillCode === skill.skillCode)} lag={lagOf(progress)} onRetake={onRetake} practiceOpen={ongoing === 'practice'} />)}
+        </section>)}
+      </div>
+      <aside className="topics-side">
+        {open}
+        <PracticeCard info={progress.attestationPractice} dates={practiceDates} lessonOpen={lessonOpen} ongoing={ongoing} onStart={onPractice} />
+        <section className="card accelerated-mode">
+          <div><b>{tr(currentLocale(), 'Ускоренный режим', 'Mode accéléré', 'الوضع السريع')}</b>
+            <p className="muted small">{tr(currentLocale(), 'Тема повторяется два раза по одной задаче вместо трёх раз (3, 2 и 1 задача). Действует сразу; закрытые темы остаются закрытыми.', 'Deux étapes d’un exercice au lieu de trois étapes (3, 2 et 1 exercice). Le changement prend effet immédiatement ; les notions terminées restent terminées.', 'مرحلتان، في كل واحدة تمرين واحد، بدل ثلاث مراحل (3 و2 و1 تمرين). التغيير بيسري فوراً، والمواضيع المكتملة بتبقى مكتملة.')}</p></div>
+          <button type="button" className={`switch ${progress.acceleratedMode ? 'on' : ''}`} role="switch" aria-checked={!!progress.acceleratedMode} aria-label={tr(currentLocale(), 'Ускоренный режим', 'Mode accéléré', 'الوضع السريع')} disabled={modeBusy} onClick={() => onModeChange(!progress.acceleratedMode)}><span /></button>
+        </section>
+      </aside>
     </div>
-    <div className="stat-grid">
-      <Stat icon="sparkle" label={level.diagnosticXp ? tr(currentLocale(), `Опыт · ${level.diagnosticXp} за диагностику`, `Expérience · ${level.diagnosticXp} pour le diagnostic`, `الخبرة · ${level.diagnosticXp} للتشخيص`) : uiText("Опыт")} value={level.xp} suffix="XP" />
-      <Stat icon="bolt" label={uiText("Задач решено")} value={level.solved} />
-      <Stat icon="flag" label={tr(currentLocale(), `Курс закрыт · ${level.closed} из ${level.topics} тем`, `Cours terminé · ${level.closed} notions sur ${level.topics}`, `الكورس مكتمل · ${level.closed} من ${level.topics} موضوع`)} value={coverage} suffix="%" />
-      <Stat icon="award" label={tr(currentLocale(), `Освоено практикой${level.confirmed ? ` · ${level.confirmed} подтверждено диагностикой` : ''}`, `Acquis par la pratique${level.confirmed ? ` · ${level.confirmed} validés par le diagnostic` : ''}`, `مكتمل بالتدريب${level.confirmed ? ` · ${level.confirmed} مؤكد بالتشخيص` : ''}`)} value={level.mastered} />
-    </div>
-    <PracticeCard info={progress.attestationPractice} dates={practiceDates} lessonOpen={lessonOpen} ongoing={ongoing} onStart={onPractice} />
-    <div className="topic-filters" role="tablist" aria-label={uiText("Темы")}>{TOPIC_FILTERS.map(f => <button key={f.id} role="tab" aria-selected={f.id === filter} className={f.id === filter ? 'active' : ''} onClick={() => setFilter(f.id)}>
-      {uiText(f.label)}<span className="tabular">{counts[f.id]}</span></button>)}</div>
-    {skills.some(skillClosed) && <RetakeLagHint progress={progress} />}
-    <div className="card skills">{skills.length
-      ? skills.map(skill => <TopicRow key={skill.skillCode} skill={skill} accelerated={!!progress.acceleratedMode} retake={progress.retakes?.find(r => r.skillCode === skill.skillCode)} lag={lagOf(progress)} onRetake={onRetake} practiceOpen={ongoing === 'practice'} />)
-      : <p className="muted">{filter === 'todo' ? uiText("Все темы закрыты — практикой или диагностикой. Отличная работа!") : filter === 'confirmed' ? uiText("Диагностика пока не подтвердила ни одной темы.") : filter === 'mastered' ? tr(currentLocale(), 'Пока ни одна тема не освоена полностью: для этого нужно завершить все итерации на разных уроках.', 'Aucune notion n’est encore entièrement maîtrisée : termine toutes les étapes dans des cours différents.', 'لسه ما أتقنت أي موضوع بالكامل: لازم تكمل كل المراحل في دروس مختلفة.') : uiText("Тем пока нет.")}</p>}</div>
   </section>
+}
+
+/** The topic's repetitions as stops; the one under way is marked. */
+function TopicRoute({ skill, accelerated }: { skill: SkillProgress; accelerated: boolean }) {
+  const total = accelerated ? 2 : ITERATIONS, done = skill.mastered ? total : Math.min(skill.completedIterations, total)
+  return <Route total={total} done={done} current={skillState(skill) === 'started' ? done : null} label={tr(currentLocale(), `Повторения: ${done} из ${total}`, `Étapes : ${done} sur ${total}`, `المراحل: ${done} من ${total}`)} />
 }
 
 /** «Оценки и план»: answers at the board and attestations, then the pace to the session. Grades reload each time the tab opens. */
 function GradesView({ progress, visible }: { progress: Progress | null; visible: boolean }) {
   const course = useCourse()
   return <section className="progress-page">
-    <h1 className="display small">{uiText("Оценки и план ·")} {course.title}</h1>
+    <h1 className="display small">{uiText("Оценки и план")}</h1>
     <StudentBoardGrades language={course.id} visible={visible} />
     {!progress ? <div className="sk sk-card" /> : progress.session && <StudentSessionCard session={progress.session} />}
   </section>
@@ -1183,10 +1272,14 @@ function AchievementsView({ progress, otherProgress }: { progress: Progress | nu
   const shared = useMemo(() => progress ? commonAchievements({ ...otherProgress, [course.id]: progress }) : [], [progress, otherProgress, course.id])
   if (!progress) return <section><h1 className="display small">{uiText("Достижения")}</h1><div className="sk sk-card" /></section>
   return <section className="progress-page">
-    <h1 className="display small">{uiText("Достижения ·")} {course.title}</h1>
-    <p className="achievement-group"><span className={`lang-dot ${course.key}`} aria-hidden="true" />{uiText("Курс")} {course.title}<span className="muted">{uiText("· получено")} {unlocked(list)} {uiText("из")} {list.length}</span></p>
+    <h1 className="display small">{uiText("Достижения")}</h1>
+    <div className="awards-head">
+      <Hud progress={progress} />
+      <ol className="week" aria-label={tr(currentLocale(), 'Последние 7 дней', 'Les 7 derniers jours', 'آخر 7 أيام')}>{streak(progress.activity).week.map((day, i) => <li key={i} className={`${day.active ? 'done' : ''} ${day.today ? 'today' : ''}`}><i aria-hidden="true" />{day.label}<span className="sr-only">{day.active ? tr(currentLocale(), ': есть решённая задача', ' : un exercice résolu', ': في تمرين محلول') : ''}</span></li>)}</ol>
+    </div>
+    <h2 className="section-title">{uiText("Курс")} {course.title}<span className="muted">{unlocked(list)} {uiText("из")} {list.length}</span></h2>
     <AchievementGrid items={list} />
-    <p className="achievement-group"><Icon name="globe" size={15} />{uiText("Общие — для обоих курсов")}<span className="muted">{uiText("· получено")} {unlocked(shared)} {uiText("из")} {shared.length}</span></p>
+    <h2 className="section-title">{uiText("Общие — для обоих курсов")}<span className="muted">{unlocked(shared)} {uiText("из")} {shared.length}</span></h2>
     <AchievementGrid items={shared} />
   </section>
 }
@@ -1196,12 +1289,12 @@ function TopicRow({ skill, accelerated, retake, lag, onRetake, practiceOpen }: {
   const state = skillState(skill)
   const diagnostic = skill.diagnosticTotal ? `${skill.diagnosticCorrect ?? 0}/${skill.diagnosticTotal}` : null
   return <div className={`skill-row ${state}`}>
-    <span className="skill-name">{state === 'mastered' ? <Icon name="check" size={15} /> : state === 'confirmed' ? <Icon name="sparkle" size={15} /> : null}{skill.title}</span>
+    <span className="skill-name">{skill.title}</span>
     {state === 'confirmed'
-      ? <span className="confirmed-note">{uiText("Подтверждено диагностикой · практика не нужна")}</span>
-      : <div className="bar" role="progressbar" aria-valuenow={skillPercent(skill, accelerated)} aria-valuemin={0} aria-valuemax={100} aria-label={skill.title}><i style={{ width: `${skillPercent(skill, accelerated)}%` }} /></div>}
+      ? <span className="confirmed-note muted small">{tr(currentLocale(), 'практика не нужна', 'pas besoin de pratique', 'ما محتاج تدريب')}</span>
+      : <TopicRoute skill={skill} accelerated={accelerated} />}
     <small className="tabular topic-meta">
-      {state === 'mastered' ? uiText("Освоено практикой") : state === 'confirmed' ? null : tr(currentLocale(), `Итерации ${skill.completedIterations}/${accelerated ? 2 : ITERATIONS} · задачи ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations, accelerated)}`, `Étapes ${skill.completedIterations}/${accelerated ? 2 : ITERATIONS} · exercices ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations, accelerated)}`, `المراحل ${skill.completedIterations}/${accelerated ? 2 : ITERATIONS} · التمارين ${skill.iterationSuccesses}/${iterationTasks(skill.completedIterations, accelerated)}`)}
+      <span className={`topic-state ${state}`}>{state === 'mastered' ? <><Icon name="check" size={14} /> {uiText("Освоено практикой")}</> : state === 'confirmed' ? <><Icon name="check" size={14} /> {uiText("Подтверждено диагностикой")}</> : state === 'started' ? tr(currentLocale(), `в работе · задачи ${skill.iterationSuccesses} из ${iterationTasks(skill.completedIterations, accelerated)}`, `en cours · exercices ${skill.iterationSuccesses} sur ${iterationTasks(skill.completedIterations, accelerated)}`, `شغال · التمارين ${skill.iterationSuccesses} من ${iterationTasks(skill.completedIterations, accelerated)}`) : tr(currentLocale(), 'не начата', 'pas commencée', 'لسه ما بدأت')}</span>
       {diagnostic && <span className={`diag-chip ${skill.confirmedByDiagnostic ? 'ok' : 'gap'}`} title={uiText("Результат первичной диагностики по теме")}>{uiText("диагностика")} {diagnostic}</span>}
       {retake && <span className="retake-meta">{retakeTimes(retake)}</span>}
       {skillClosed(skill) && <button className="secondary retake-button" disabled={practiceOpen} onClick={() => onRetake(skill.skillCode)} title={practiceOpen ? uiText("Повторить тему можно после тренировочной аттестации") : lag > 0 ? lagText(lag) : uiText("Три задачи по теме: от простой к сложной. На освоение темы не влияет.")}><Icon name="refresh" size={14} /> {uiText("Повторить")}</button>}
@@ -1260,21 +1353,6 @@ function usePassed(at: number | null) {
   return passed
 }
 
-/** The statement without its «Подсказка» section (from that heading to the next heading of the same or a higher level); code blocks are not headings. */
-function withoutHint(statement: string) {
-  let fence = false, skip = 0
-  return statement.split('\n').filter(line => {
-    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; return !skip }
-    const heading = fence ? null : /^(#{1,6})\s+(.*)$/.exec(line)
-    if (heading) {
-      const level = heading[1].length
-      if (skip && level <= skip) skip = 0
-      if (!skip && /^подсказк/i.test(heading[2].trim())) skip = level
-    }
-    return !skip
-  }).join('\n').trimEnd()
-}
-
 const practiceNeedText = (n: number) => tr(currentLocale(), `Тренировочная аттестация откроется, когда пройдёшь ещё ${n} ${plural(n, 'тему', 'темы', 'тем')} по порядку`, `L’évaluation blanche sera accessible après ${n} notions supplémentaires suivies dans l’ordre`, `الامتحان التدريبي بيفتح بعد ما تكمل ${n} موضوع إضافي بالترتيب`)
 const practiceTopics = (p: { levelTopics: number | null }) => tr(currentLocale(), `темы 1–${p.levelTopics}`, `notions 1–${p.levelTopics}`, `الموضوعات 1–${p.levelTopics}`)
 /** «6 мин 12 с», «42 с». */
@@ -1328,7 +1406,6 @@ function PracticeDialog({ info, dates, busy, onStart, onCancel }: { info: Attest
   return <div className="board-call-backdrop" onClick={busy ? undefined : onCancel}>
     <div className="board-call practice-dialog" role="dialog" aria-modal="true" aria-labelledby="practice-dialog-title" onClick={e => e.stopPropagation()}>
       <span className="board-call-icon"><Icon name="award" size={30} /></span>
-      <p className="eyebrow">{uiText("Без оценки")}</p>
       <h2 id="practice-dialog-title" className="display small">{uiText("Тренировочная аттестация")}</h2>
       <p>{uiText("Одна задача как на аттестации:")} {date === 'zachet' ? tr(currentLocale(), "зачёт по всем темам курса", "examen final sur toutes les notions du cours", "الامتحان النهائي على كل مواضيع الكورس") : date ? tr(currentLocale(), "вариант на выбранную дату", "version pour la date choisie", "نسخة التاريخ المختار") : <>{practiceTopics(info)} {uiText("(до «")}{info.levelTitle}»)</>}. {minutesText(info.minutes)}{uiText(", помощник закрыт до конца времени. Оценки нет, на прогресс не влияет — можно бросить в любой момент.")}</p>
       {dates.length > 0 && <label className="practice-date"><span>{tr(currentLocale(), "Вариант аттестации", "Version de l’évaluation", "نسخة الامتحان")}</span><select value={date} disabled={busy} onChange={e => setDate(e.target.value)}>{info.available && <option value="">{tr(currentLocale(), "По пройденным темам", "Selon les notions étudiées", "حسب المواضيع المدروسة")}</option>}{dates.map(d => <option key={d} value={d}>{practiceVariantTitle(d)}</option>)}</select></label>}
@@ -1386,18 +1463,17 @@ function PracticeAttempts({ items }: { items: PracticeAttempt[] }) {
 const unlocked = (items: ReturnType<typeof achievements>) => items.filter(a => a.unlocked).length
 
 function AchievementGrid({ items }: { items: ReturnType<typeof achievements> }) {
-  return <div className="achievements">{items.map((a, i) => <div key={a.id} className={`achievement ${a.unlocked ? 'unlocked' : ''}`} style={{ animationDelay: `${i * 40}ms` }}>
-    <span className="badge"><Icon name={a.unlocked ? a.icon : 'lock'} size={20} /></span>
-    <b>{uiText(a.title)}</b><small>{uiText(a.description)}</small>
-    {!a.unlocked && a.goal > 1 && <div className="mini-bar"><i style={{ width: `${(a.current / a.goal) * 100}%` }} /><span className="tabular">{a.current}/{a.goal}</span></div>}
-  </div>)}</div>
+  return <ul className="achievements">{[...items].sort((a, b) => Number(a.unlocked) - Number(b.unlocked)).map(a => <li key={a.id} className={`achievement ${a.unlocked ? 'unlocked' : ''}`}>
+    <span className="badge" aria-hidden="true"><Icon name={a.unlocked ? a.icon : 'lock'} size={20} /></span>
+    <div><b>{uiText(a.title)}</b><small>{uiText(a.description)}</small>{!a.unlocked && <div className="xp-bar"><i style={{ width: `${(a.current / a.goal) * 100}%` }} /></div>}</div>
+    {a.unlocked ? <span className="topic-state mastered"><Icon name="check" size={14} /> {tr(currentLocale(), 'получено', 'obtenu', 'تم')}</span> : <span className="achievement-count">{a.current} {uiText("из")} {a.goal}</span>}
+  </li>)}</ul>
 }
 
-function Stat({ icon, label, value, suffix }: { icon: Parameters<typeof Icon>[0]['name']; label: string; value: number; suffix?: string }) {
-  const shown = useCountUp(value)
-  return <div className="card stat"><span className="chip-icon"><Icon name={icon} size={18} /></span><b className="tabular">{shown}{suffix && <small> {suffix}</small>}</b><span className="muted small">{label}</span></div>
-}
-
+const TEACHER_TABS = [
+  { id: 'students', title: 'Студенты', short: 'Студенты' }, { id: 'progress', title: 'Прогресс', short: 'Прогресс' }, { id: 'pairs', title: 'Работа на паре', short: 'На паре' },
+  { id: 'board', title: 'К доске', short: 'К доске' }, { id: 'llm', title: 'Аналитика LLM', short: 'LLM' }, { id: 'settings', title: 'Настройки', short: 'Настройки' },
+] as const
 function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeStation: () => void }) {
   const [students, setStudents] = useState<Student[] | null>(null); const [selected, setSelected] = useState<Student | null>(null)
   const [globalLlm, setGlobalLlm] = useState<LlmStatus | null>(null)
@@ -1458,20 +1534,8 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
     setProgressFocus(focus => ({ id, nonce: (focus?.nonce ?? 0) + 1 })); setView('progress'); window.scrollTo({ top: 0 })
   }, [])
   const configDisabled = globalLlm?.reason === 'DISABLED_BY_CONFIGURATION'
-  const VIEWS = ['students', 'progress', 'pairs', 'board', 'llm', 'settings'] as const
-  const active = VIEWS.indexOf(view)
-  const tab = (key: typeof view, icon: Parameters<typeof Icon>[0]['name'], title: string, short: string, onClick = () => setView(key)) =>
-    <button role="tab" aria-label={uiText(title)} aria-selected={view === key} className={view === key ? 'active' : ''} onClick={onClick}><Icon name={icon} size={16} /> <span className="tab-long">{uiText(title)}</span><span className="tab-short">{uiText(short)}</span></button>
   const groupList = students ? groupCounts(students, s => s.group).groups.map(g => g.name) : null
-  const tabs = <><nav className="segmented admin-tabs six" role="tablist" style={{ '--active': active, '--col': active % 3, '--row': Math.floor(active / 3) } as CSSProperties}>
-    <span className="segmented-thumb" aria-hidden="true" />
-    {tab('students', 'user', 'Студенты', 'Студенты')}
-    {tab('progress', 'target', 'Прогресс', 'Прогресс', () => { setProgressFocus(null); setView('progress') })}
-    {tab('pairs', 'chart', 'Работа на паре', 'На паре')}
-    {tab('board', 'flag', 'К доске', 'К доске')}
-    {tab('llm', 'chart', 'Аналитика LLM', 'LLM')}
-    {tab('settings', 'sparkle', 'Настройки', 'Настройки')}
-  </nav>{view !== 'settings' && <GroupPicker groups={groupList} slots={schedule.slots} current={schedule.current} />}</>
+  const tabs = <><HeaderTabs tabs={TEACHER_TABS} active={view} onSelect={id => { if (id === 'progress') setProgressFocus(null); setView(id) }} />{view !== 'settings' && <GroupPicker groups={groupList} slots={schedule.slots} current={schedule.current} />}</>
   if (view === 'progress') return <>{tabs}<ProgressAnalytics request={request} onOpenStudent={openStudent} focus={progressFocus} /></>
   if (view === 'pairs') return <>{tabs}<PairWork request={request} groups={groupList} current={schedule.current} /></>
   if (view === 'board') return <>{tabs}<BoardAdmin request={request} groups={groupList} onBecomeStation={onBecomeStation} /></>
@@ -1485,7 +1549,6 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
   return <>{tabs}<section className="admin">
     <div className="admin-main">
       <div className="enter">
-        <p className="eyebrow">{uiText("Преподаватель")}</p>
         <h1 className="display small">{uiText("Студенты")}{students && <span className="count-badge" title={filtered ? tr(currentLocale(), `показано ${visible!.length} из ${students.length}`, `${visible!.length} affichés sur ${students.length}`, `المعروض ${visible!.length} من ${students.length}`) : undefined}>{filtered ? `${visible!.length}/${students.length}` : students.length}</span>}</h1>
         {studying > 0 && <p className="studying-now"><span className="live-dot" aria-hidden="true" />{uiText("Сейчас занимаются:")} {studying}</p>}
       </div>

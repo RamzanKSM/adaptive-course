@@ -31,9 +31,9 @@ class ProgressAnalytics {
      */
     static final int BORDERLINE_LAG = 2;
     /**
-     * A member silent this many days is GONE; this many failed submissions in a row on the current task is STUCK.
+     * A member silent this many days is GONE.
      */
-    static final int GONE_DAYS = 7, STUCK_FAILURES = 5;
+    static final int GONE_DAYS = 7;
     /**
      * Longest stretch of the teacher's charts, in days: an earlier `from` starts the lines this many days before `to`.
      */
@@ -180,29 +180,10 @@ class ProgressAnalytics {
     private static List<String> flags(Student s, Forecast forecast, long now) {
         var flags = new ArrayList<String>();
         if ("BEHIND".equals(forecast.status()) || "BORDERLINE".equals(forecast.status())) flags.add(forecast.status());
-        if (stuck(s)) flags.add("STUCK");
         if (!s.lessons.isEmpty() && s.lastActivityAt != null && now - s.lastActivityAt >= GONE_DAYS * DAY)
             flags.add("GONE");
         if (s.lessons.isEmpty()) flags.add("NOT_STARTED");
         return flags;
-    }
-
-    /**
-     * An open lesson whose most recently submitted task ends with STUCK_FAILURES failed, non-revoked submissions and has no passed one.
-     */
-    private static boolean stuck(Student s) {
-        for (var lesson : s.lessons) {
-            if (!lesson.open()) continue;
-            var inLesson = s.submissions.stream().filter(x -> x.lessonId() == lesson.id()).toList();
-            if (inLesson.isEmpty()) continue;
-            long task = inLesson.getLast().taskId();
-            var attempts = inLesson.stream().filter(x -> x.taskId() == task).toList();
-            if (attempts.stream().anyMatch(Submission::passed)) continue;
-            int failed = 0;
-            for (int i = attempts.size() - 1; i >= 0 && !attempts.get(i).revoked(); i--) failed++;
-            if (failed >= STUCK_FAILURES) return true;
-        }
-        return false;
     }
 
     private static String epoch(String column) {

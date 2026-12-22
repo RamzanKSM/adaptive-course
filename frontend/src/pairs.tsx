@@ -178,14 +178,13 @@ export function PairWork({ request, groups, current }: { request: Request; group
   }
 
   if (groups && !groups.length) return <section className="analytics pairs-admin">
-    <p className="eyebrow">{uiText("Преподаватель")}</p><h1 className="display small">{uiText("Работа на паре")}</h1>
+    <h1 className="display small">{uiText("Работа на паре")}</h1>
     <div className="card empty-task"><span className="empty-icon"><Icon name="user" size={26} /></span><p className="muted">{uiText("Пара считается для группы. Сначала укажи группы студентам во вкладке «Студенты».")}</p></div>
   </section>
 
   return <section className="analytics pairs-admin">
     <div className="analytics-head enter">
       <div>
-        <p className="eyebrow">{uiText("Преподаватель")}</p>
         <h1 className="display small">{uiText("Работа на паре")}</h1>
         <p className="muted small">{uiText("Как группа работала за время пары: посещение, задачи, темп относительно группы, активность. Видишь только ты.")}</p>
       </div>
@@ -285,9 +284,8 @@ function PairCard({ pair, onClose, actions }: { pair: Pair; onClose?: () => void
   return <section className="card pair-card enter" aria-label={tr(currentLocale(), `Пара ${windowText(pair)}`, `Séance ${windowText(pair)}`, `الحصة ${windowText(pair)}`)}>
     <div className="chart-head">
       <div>
-        <p className="eyebrow">{saved ? uiText("Сохранённая пара") : uiText("Предварительный расчёт · не сохранено")}</p>
         <h2 className="title">{windowText(pair)} <span className="muted small">{uiText("МСК")}</span></h2>
-        <p className="muted small">{pair.group} · {courseTitle(pair.language)}</p>
+        <p className="muted small">{saved ? uiText("Сохранённая пара") : uiText("Предварительный расчёт · не сохранено")} · {pair.group} · {courseTitle(pair.language)}</p>
       </div>
       {onClose && <button type="button" className="icon-button" aria-label={uiText("Закрыть")} title={uiText("Закрыть")} onClick={onClose}><Icon name="x" /></button>}
     </div>

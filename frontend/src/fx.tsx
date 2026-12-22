@@ -15,6 +15,7 @@ const PATHS = {
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z',
   arrow: 'M5 12h14M12 5l7 7-7 7',
+  down: 'M6 9l6 6 6-6',
   back: 'M19 12H5M12 19l-7-7 7-7',
   play: 'M6 4l14 8-14 8V4z',
   book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
@@ -57,7 +58,7 @@ export function useCountUp(value: number, duration = 700) {
   return shown
 }
 
-const BURST_COLORS = ['var(--brand)', 'var(--lime)', 'var(--amber)', 'var(--success)', 'var(--brand-2)']
+const BURST_COLORS = ['var(--brand)', 'var(--ink)', 'var(--amber)', 'var(--success)', 'var(--brand-soft)']
 
 /** A short confetti burst from the element's centre. Re-runs whenever `trigger` changes; hidden for reduced motion. */
 export function Burst({ trigger, count = 26 }: { trigger: number; count?: number }) {
@@ -67,18 +68,6 @@ export function Burst({ trigger, count = 26 }: { trigger: number; count?: number
   }), [trigger, count])
   if (!trigger) return null
   return <span className="burst" key={trigger} aria-hidden="true">{pieces.map((p, i) => <i key={i} className={p.round ? 'round' : ''} style={{ '--x': `${p.x}px`, '--y': `${p.y}px`, '--r': `${p.r}deg`, '--c': p.color, animationDelay: `${p.delay}ms` } as CSSProperties} />)}</span>
-}
-
-/** Circular progress used for the level badge. */
-export function Ring({ value, size = 56, stroke = 6, children }: { value: number; size?: number; stroke?: number; children?: ReactNode }) {
-  const radius = (size - stroke) / 2, length = 2 * Math.PI * radius
-  return <div className="ring" style={{ width: size, height: size }}>
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-      <circle cx={size / 2} cy={size / 2} r={radius} strokeWidth={stroke} className="ring-track" />
-      <circle cx={size / 2} cy={size / 2} r={radius} strokeWidth={stroke} className="ring-value" strokeDasharray={length} strokeDashoffset={length * (1 - Math.max(0, Math.min(1, value)))} />
-    </svg>
-    <div className="ring-label">{children}</div>
-  </div>
 }
 
 type Toast = { id: number; title: string; text?: string; icon: Icon; tone: 'reward' | 'info' }
