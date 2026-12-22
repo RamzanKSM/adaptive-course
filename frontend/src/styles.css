@@ -539,9 +539,9 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
 /* ───────── Responsive ───────── */
 @media (max-width: 1240px) {
   .work { grid-template-columns: minmax(0, 1fr) 330px; }
-  .lesson-tasks { grid-column: 1 / -1; display: flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .lesson-tasks { grid-column: 1 / -1; display: flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .lesson-route { flex: none; padding: 8px 20px 8px 32px; gap: 3px; }
-  .lesson-tasks ol { display: flex; border: 0; }
+  .lesson-tasks ol { display: flex; flex-wrap: wrap; border: 0; }
   .lesson-tasks li { display: flex; flex: none; border-top: 0; border-inline-start: 1px solid var(--line); padding: 14px 16px; }
   .lesson-tasks-topic { display: none; }
   .task-name { white-space: nowrap; }
@@ -607,7 +607,11 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
   .lesson-tasks { margin-top: 12px; border-top: 1px solid var(--line); }
   .lesson-route { padding: 8px 16px; }
   .lesson-tasks li { padding: 10px 12px; }
-  .lesson-tasks li:not(.now) .task-name { display: none; }
+  /* The name of the current task stands right below as its heading: numbers and marks alone always fit. */
+  .lesson-tasks { flex-wrap: wrap; overflow: visible; }
+  .lesson-tasks ol { flex: 1 1 170px; flex-wrap: wrap; }
+  .lesson-tasks li { flex: 1 0 52px; justify-content: center; gap: 8px; }
+  .lesson-tasks .task-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .task { padding: 16px 16px 96px; }
   .task-head .title { font-size: 22px; }
   .help { border: 0; padding-top: 16px; min-height: calc(100vh - 260px); }
@@ -1776,3 +1780,4 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 .students-desk > .desk-main { scroll-margin-top: var(--topbar-h, 60px); }
 @media (max-width: 1100px) { .students-desk > .desk-main { min-height: 100vh; } }
 .wheel-stage .wheel-spin, .wheel-stage .wheel-spin:hover:not(:disabled) { background: #ffcf33; color: #1b2230; }
+@media (max-width: 380px) { .lesson-bar .lesson-bar-actions { flex-wrap: wrap; } .lesson-bar-actions > button { flex: 1 1 100%; } }
