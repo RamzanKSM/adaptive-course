@@ -63,7 +63,6 @@ public class ApiController {
     private final TopicRetakes retakes;
     private final AttestationPractice practices;
     private final IntegrativeTasks integratives;
-    private final CodeRelay relays;
     private final ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> lessonLocks = new ConcurrentHashMap<>();
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
     /**
@@ -85,7 +84,7 @@ public class ApiController {
     @Value("${app.piston.base-url}")
     String pistonUrl;
 
-    ApiController(JdbcTemplate db, PistonCodeRunner codeRunner, LlmTutor tutor, LearningContentGenerator contentGenerator, TaskVerifier verifier, DiagnosticProfile diagnostics, TransactionTemplate tx, LlmSettings llmSettings, ProgressAnalytics analytics, PairWork pairWork, BoardTests boardTests, BoardStations boardStations, FortuneWheel wheel, TopicRetakes retakes, AttestationPractice practices, IntegrativeTasks integratives, CodeRelay relays) {
+    ApiController(JdbcTemplate db, PistonCodeRunner codeRunner, LlmTutor tutor, LearningContentGenerator contentGenerator, TaskVerifier verifier, DiagnosticProfile diagnostics, TransactionTemplate tx, LlmSettings llmSettings, ProgressAnalytics analytics, PairWork pairWork, BoardTests boardTests, BoardStations boardStations, FortuneWheel wheel, TopicRetakes retakes, AttestationPractice practices, IntegrativeTasks integratives) {
         this.db = db;
         this.accelerated = new AcceleratedProgress(db);
         this.translations = new ContentTranslations(db, tutor);
@@ -104,7 +103,6 @@ public class ApiController {
         this.retakes = retakes;
         this.practices = practices;
         this.integratives = integratives;
-        this.relays = relays;
     }
 
     private static Instant lastActivity(Object lastActivityAt, Object startedAt) {
@@ -1891,9 +1889,7 @@ public class ApiController {
     @GetMapping("/station/current")
     @SuppressWarnings("unchecked")
     public Map<String, Object> stationCurrent(HttpServletRequest r) {
-        var current = boardTests.stationCurrent((Map<String, Object>) r.getAttribute("station"));
-        current.put("relay", current.get("test") == null && ((List<?>) current.get("calls")).isEmpty() ? relays.onBoard() : null);
-        return current;
+        return boardTests.stationCurrent((Map<String, Object>) r.getAttribute("station"));
     }
 
     @PostMapping("/station/tests/{id}/start")

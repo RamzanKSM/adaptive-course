@@ -13,8 +13,7 @@ import java.util.*;
  * «Компьютер у доски»: a tab of the classroom PC's browser the teacher turned into a board station, for as long as the tab
  * is open. The tab keeps a random token in sessionStorage and sends it in X-Board-Station (the table keeps its SHA-256);
  * it sees only the active calls and the test running at it (BoardTests.station*): the student walks up, starts his test
- * there without signing in, and the station goes back to waiting after the finish. While nobody is called it projects the
- * relay the teacher put on the board (CodeRelay.onBoard). A closed tab takes the token with it: the station drops off the
+ * there without signing in, and the station goes back to waiting after the finish. A closed tab takes the token with it: the station drops off the
  * teacher's list after ONLINE and its row is deleted after LIFETIME without requests. Rules: backend/README.md, «К доске».
  */
 @Component

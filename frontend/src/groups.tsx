@@ -60,7 +60,7 @@ export function useGroupFilter(known: string[] | null) {
 }
 
 /**
- * A tab that works with one group at a time («К доске», «Работа на паре», «Эстафета»): the chosen group, or, when the
+ * A tab that works with one group at a time («К доске», «Работа на паре»): the chosen group, or, when the
  * choice is the whole group, one of its subgroups (the first until the teacher picks another). members — the subgroups
  * of such a choice, empty otherwise. Picking a group outside the choice makes it the choice of every tab.
  */

@@ -196,7 +196,10 @@ Students found the attestation too hard because they had never met such tasks. T
   each. Implemented on `topic_retakes` (`kind='ATTESTATION'`) so the iteration rule skips it like a re-take.
 - First part of the integrative pool: Java topics 6–20, Python 6–22 (96 tasks); the rest block by block ahead of students.
 
-## «Эстафета» (2026-10-28…11-02)
+## «Эстафета» (2026-10-28…11-02, removed 2026-12-22)
+2026-12-22: the owner removed the relay altogether («удалить, сомнительно что она вернется»): the code, its 12 tasks,
+the board station's relay screen and, by `V60`, the tables `relays`, `relay_members`, `relay_turns`. The notes below are history.
+
 The owner's idea: the group shares one editor and passes the right to write down a queue. Agreed:
 - No grades and no points; try with the whole group and see whether it interests them; students work from their own PCs.
 - A turn is 20–30 s at most (default 25), the steps are tiny: about 10 s for a student who follows. Three tasks are enough

@@ -4,18 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, post } from './api'
 import { attestationMinutes, BoardTestScreen, canonical, clock, isAttestation, KIND, kindLabel, minutesOf, minutesText, ms, STATION_BOARD_API, useNow } from './board'
 import { Icon, initials } from './fx'
-import { RelayProjector } from './relay'
 import { plural } from './session'
 import type { BoardStudentTest, Id, StationCall, StationCurrent } from './types'
 
-const POLL_MS = 3_000, ACTIVE_POLL_MS = 1_000, DONE_SECONDS = 8, RELAY_POLL_MS = 1_000
+const POLL_MS = 3_000, ACTIVE_POLL_MS = 1_000, DONE_SECONDS = 8
 const COURSE: Record<string, string> = { JAVA: 'Java', PYTHON: 'Python' }
 
 /**
  * «Компьютер у доски»: a browser the teacher turned into the board station. Nobody is signed in here: it shows the active
  * calls, the called student presses «Начать тест» next to their name and takes the test on this screen; afterwards
- * «Тест сдан» and back to the calls. While nobody is called, the server may send the relay the teacher put on the board:
- * one answer of /station/current says what this screen shows. onGone — the station was switched off (401);
+ * «Тест сдан» and back to the calls. onGone — the station was switched off (401);
  * onTeacherLogin — the usual login form.
  */
 export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () => void; onGone: () => void }) {
@@ -27,7 +25,7 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
   const running = useRef<Id | null>(null)
   /** The running test was an attestation: «Работа сдана» instead of «Тест сдан». */
   const attestation = useRef(false)
-  const period = current?.relay ? RELAY_POLL_MS : current?.test ? ACTIVE_POLL_MS : POLL_MS
+  const period = current?.test ? ACTIVE_POLL_MS : POLL_MS
   useEffect(() => {
     if (done) return
     let alive = true
@@ -58,7 +56,6 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
 
   if (done) return <StationDone attestation={attestation.current} onBack={() => setDone(false)} />
   if (current?.test) return <BoardTestScreen key={current.test.id} test={current.test} name={current.test.displayName ?? ''} onFinished={finished} endpoints={STATION_BOARD_API} />
-  if (current?.relay) return <RelayProjector view={current.relay} onTeacherLogin={onTeacherLogin} />
   return <StationWaiting current={current} failed={failed} onStarted={started} onTeacherLogin={onTeacherLogin} />
 }
 
