@@ -1593,7 +1593,7 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
           <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('Имя или логин студента', 'Nom ou identifiant', 'الاسم أو اسم المستخدم')} aria-label={t('Найти студента', 'Rechercher un étudiant', 'بحث عن طالب')} />
         </div>
         {!students || !listed ? <p className="muted">{uiText("Загружаем…")}</p> : listed.length
-          ? <ul className="student-rows">{listed.map(s => <li key={s.id}><button type="button" className={selected?.id === s.id ? 'selected' : ''} aria-pressed={selected?.id === s.id} onClick={() => setSelected(s)}>
+          ? <ul className="student-rows">{listed.map(s => <li key={s.id}><button type="button" className={selected?.id === s.id ? 'selected' : ''} aria-pressed={selected?.id === s.id} onClick={() => { setSelected(s); if (window.innerWidth <= 1100) requestAnimationFrame(() => document.querySelector('.desk-main')?.scrollIntoView({ block: 'start' })) }}>
             <span className="student-meta"><b>{s.displayName}</b><small>{[s.login, s.group].filter(Boolean).join(' · ')}</small></span>
             <span className="student-state">{s.activeLessons?.map(l => <ActiveLessonBadge key={l.language} lesson={l} />)}
               {(!!s.hardModeOn || !s.hardModeAllowed) && <i className={`pill hard ${s.hardModeOn ? 'on' : 'forbidden'}`} title={s.hardModeOn ? uiText("Hard mode включён") : tr(currentLocale(), "Hard mode запрещён преподавателем", "Mode difficile interdit par l’enseignant", "الأستاذ قفل الوضع الصعب")}><Icon name="flame" size={12} /> HARD</i>}

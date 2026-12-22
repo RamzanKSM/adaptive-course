@@ -1771,3 +1771,8 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 [dir="rtl"] .icon-arrow { transform: scaleX(-1); }
 .board-attest-form .board-minutes { padding: 0; }
 .settings-page + .card, .analytics + .analytics { margin-top: 16px; }
+.help > .side-title { padding: 16px 20px 6px; margin: 0; }
+@media (max-width: 520px) { .detail-task-row { flex-wrap: wrap; } .detail-task-row .task-row-main { flex: 1 1 75%; } .detail-task-row .task-row-meta { margin-inline-start: 34px; } }
+.students-desk > .desk-main { scroll-margin-top: var(--topbar-h, 60px); }
+@media (max-width: 1100px) { .students-desk > .desk-main { min-height: 100vh; } }
+.wheel-stage .wheel-spin, .wheel-stage .wheel-spin:hover:not(:disabled) { background: #ffcf33; color: #1b2230; }
