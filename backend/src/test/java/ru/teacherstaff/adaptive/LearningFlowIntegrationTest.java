@@ -978,21 +978,29 @@ class LearningFlowIntegrationTest {
   @Test void chatIsRateLimitedPerStudent() throws Exception {
     String token=createStudentAndLogin("chatty"); long student=studentId("chatty"); submitDiagnostic(token,student,false); start(token);
     when(tutor.reply(anyLong(),any(TutorContext.class),anyString())).thenReturn("Подумай о первой строке.");
-    db.update("insert into app_settings(key,value) values('llm_limit_chatPerHour','2') on conflict(key) do update set value=excluded.value");
+    db.update("insert into app_settings(key,value) values('llm_limit_chatPerHour','15') on conflict(key) do update set value=excluded.value");
     try {
+      // An hour of silence: the first message goes through at once.
       var ok=json.readTree(mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Вопрос\"}")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-      assertEquals(2,ok.path("quota").path("hourLimit").asInt());
-      db.update("insert into llm_calls(user_id,purpose,language,status,duration_ms,created_at) values(?, 'CHAT','JAVA','OK',100,datetime('now','-50 minutes')),(?, 'CHAT','JAVA','OK',100,datetime('now','-10 minutes'))",student,student);
+      assertEquals(15,ok.path("quota").path("hourLimit").asInt()); assertEquals(240,ok.path("quota").path("intervalSeconds").asInt(),"15 an hour = one message every 4 minutes");
+      // Unused messages don't pile up: the last one was a minute ago, so the next is in ~3 minutes.
+      db.update("insert into llm_calls(user_id,purpose,language,status,duration_ms,created_at) values(?, 'CHAT','JAVA','OK',100,datetime('now','-60 seconds'))",student); // the mocked tutor logs no call
       int messagesBefore=db.queryForObject("select count(*) from chat_messages",Integer.class);
       var limited=mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Ещё вопрос\"}")).andExpect(status().isTooManyRequests()).andReturn().getResponse();
       var body=json.readTree(limited.getContentAsString());
-      assertEquals("LLM_RATE_LIMITED",body.path("error").asText()); assertTrue(body.path("message").asText().contains("2 в час"));
+      assertEquals("LLM_RATE_LIMITED",body.path("error").asText()); assertTrue(body.path("message").asText().contains("раз в 4 мин"),body.path("message").asText());
       long retry=Long.parseLong(limited.getHeader("Retry-After"));
-      assertTrue(retry>=9*60&&retry<=11*60,"the second-newest call leaves the hour window in ~10 minutes: "+retry);
+      assertTrue(retry>120&&retry<=180,"4 minutes after the last message, a minute ago: "+retry);
       assertEquals(messagesBefore,db.queryForObject("select count(*) from chat_messages",Integer.class),"a rejected question is not stored");
       verify(tutor,times(1)).reply(anyLong(),any(TutorContext.class),anyString());
       var quota=json.readTree(mvc.perform(get("/api/chat").cookie(cookie(token))).andReturn().getResponse().getContentAsString()).path("quota");
-      assertEquals(2,quota.path("hourUsed").asInt()); assertTrue(quota.path("retryAfterSeconds").asLong()>0);
+      assertTrue(quota.path("retryAfterSeconds").asLong()>0);
+      // 20 an hour = every 3 minutes: the same wait is a minute shorter.
+      db.update("update app_settings set value='20' where key='llm_limit_chatPerHour'");
+      assertEquals(180,llmSettings.chatQuota(student).intervalSeconds()); long shorter=llmSettings.chatQuota(student).retryAfterSeconds();
+      assertTrue(shorter>0&&shorter<=120&&shorter<retry,"3 minutes after the last message: "+shorter);
+      db.update("update llm_calls set created_at=datetime('now','-181 seconds') where user_id=? and purpose='CHAT'",student);
+      mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Через 3 минуты\"}")).andExpect(status().isOk());
       db.update("update app_settings set value='0' where key='llm_limit_chatPerHour'");
       mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Без лимита\"}")).andExpect(status().isOk());
     } finally { db.update("delete from app_settings where key like 'llm_limit_%'"); }

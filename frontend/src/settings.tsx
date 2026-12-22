@@ -55,7 +55,7 @@ const CHECKS: [string, string][] = [
 const EFFORT_TITLES: Record<string, string> = { none: 'нет', minimal: 'минимальный', low: 'низкий', medium: 'средний', high: 'высокий', xhigh: 'очень высокий', max: 'максимальный', ultra: 'ультра' }
 type LimitField = { key: keyof LlmLimits; title: string; unit: string; hint: string }
 const CHAT_LIMITS: LimitField[] = [
-  { key: 'chatPerHour', title: 'Сообщений на студента', unit: 'в час', hint: 'Скользящее окно: последние 60 минут.' },
+  { key: 'chatPerHour', title: 'Сообщений на студента', unit: 'в час', hint: 'Делится на равные паузы: между сообщениями 60 мин / лимит (15 → раз в 4 мин). Неиспользованные сообщения не копятся.' },
   { key: 'chatPerDay', title: 'Сообщений на студента', unit: 'в сутки', hint: 'Скользящее окно: последние 24 часа.' },
 ]
 const GENERATION_LIMITS: LimitField[] = [
