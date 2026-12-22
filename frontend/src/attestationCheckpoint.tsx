@@ -29,9 +29,9 @@ export function CheckpointBanner({ checkpoint, message }: { checkpoint: BoardChe
 
 /** The line of «Работа сдана» after the checkpoint ended the attestation. */
 export function checkpointEndedText() {
-  return tr(currentLocale(), 'Аттестация завершена: шаг 1 задачи не был сделан за первые 10 минут. Преподаватель вызовет тебя на пересдачу с другой задачей.',
-    'L’évaluation est terminée : l’étape 1 n’a pas été faite dans les 10 premières minutes. L’enseignant te convoquera pour une autre tâche.',
-    'الامتحان انتهى: الخطوة 1 ما اتعملت في أول 10 دقائق. الأستاذ بيستدعيك تاني بمسألة تانية.')
+  return tr(currentLocale(), 'Шаг 1 задачи не был сделан за первые 10 минут. Преподаватель вызовет тебя на пересдачу с другой задачей.',
+    'L’étape 1 n’a pas été faite dans les 10 premières minutes. L’enseignant te convoquera pour une autre tâche.',
+    'الخطوة 1 ما اتعملت في أول 10 دقائق. الأستاذ بيستدعيك تاني بمسألة تانية.')
 }
 
 /**
