@@ -1344,6 +1344,52 @@ class BoardTestsIntegrationTest {
     verify(generator).assessBoardTest(eq(student), argThat(r -> r.attestationSeconds() == 1800));
   }
 
+  @Test void theTeacherAcceptsARejectedItemAndTheSuggestedGradeFollows() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("accept-a", "Полина", "B-ACC"); long a = studentId("accept-a");
+    simpleBank(a, "BT_ACC");
+    long id = startTest(admin, token, a).path("id").asLong();
+    expect(admin, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "fix"), status().isBadRequest(), "BOARD_TEST_NOT_CHECKED");
+    read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"RIGHT\",\"fix\":\"nope\"}"));
+    assertEquals("3", adminTest(admin, id).path("suggestedGrade").asText());
+    expect(admin, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "code"), status().isBadRequest(), "BOARD_ITEM_PASSED");
+    expect(token, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "fix"), status().isBadRequest(), "FORBIDDEN");
+    var accepted = read(admin, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "fix"));
+    assertEquals(1, accepted.path("acceptedItems").size()); assertEquals("fix", accepted.path("acceptedItems").get(0).asText());
+    assertFalse(accepted.path("results").get(1).path("passed").asBoolean(), "the check itself stays as it was");
+    assertEquals(5, accepted.path("score").path("points").asDouble()); assertEquals("4", accepted.path("suggestedGrade").asText());
+    assertEquals("4", adminTest(admin, id).path("suggestedGrade").asText(), "stored");
+    var back = read(admin, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "fix").contentType(MediaType.APPLICATION_JSON).content("{\"accepted\":false}"));
+    assertEquals(0, back.path("acceptedItems").size()); assertEquals("3", back.path("suggestedGrade").asText());
+  }
+
+  @Test void anAcceptedAttestationCountsAsAFullSolution() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("accept-at", "Студент", "AT-ACC");
+    long student = studentId("accept-at");
+    String topic = skill("BT_ACC_AT", 99);
+    attestationTask(topic, "attest:accept-test", "reference");
+    long id = callAttestation(admin, student, 30).path("id").asLong();
+    read(token, post("/api/board/tests/{id}/start", id));
+    read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"unfinished\"}"));
+    assertTrue(checked(admin, id).path("suggestedGrade").isNull());
+    when(generator.available()).thenReturn(true);
+    when(generator.assessBoardTest(eq(student), any())).thenReturn(new BoardAssessment("Есть основа алгоритма.",
+        List.of(new BoardAssessment.Item("code", "неверно", "Не хватает вывода")), List.of(), null, List.of(
+            new BoardAssessment.Criterion("understanding", 15, "Понял условие"),
+            new BoardAssessment.Criterion("constructs", 20, "Создал классы"),
+            new BoardAssessment.Criterion("algorithm", 15, "Начал цикл"),
+            new BoardAssessment.Criterion("completeness", 10, "Нет отчёта"),
+            new BoardAssessment.Criterion("execution", 0, "Ошибка запуска"))));
+    read(admin, post("/api/admin/board/tests/{id}/assess", id));
+    assertEquals("4", assessed(admin, id).path("suggestedGrade").asText());
+    var view = read(admin, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "code"));
+    assertEquals(100, view.at("/score/points").asInt()); assertEquals("5", view.path("suggestedGrade").asText());
+    assertEquals(60, view.at("/assessment/attestationPoints").asInt(), "the LLM's report stays as it was");
+    var back = read(admin, post("/api/admin/board/tests/{id}/items/{key}/accept", id, "code").contentType(MediaType.APPLICATION_JSON).content("{\"accepted\":false}"));
+    assertEquals(60, back.at("/score/points").asInt()); assertEquals("4", back.path("suggestedGrade").asText());
+  }
+
   @Test void anAttestationGivesStudentsCalledTogetherDifferentStoriesOfThePoolAndClosesTheirLessons() throws Exception {
     String admin = login("admin", "admin-pass");
     db.update("update app_settings set value='false' where key='board_student_start'"); // an attestation starts at the own computer anyway

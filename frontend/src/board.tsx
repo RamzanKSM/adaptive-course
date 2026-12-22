@@ -1289,8 +1289,9 @@ function checkOf(test: BoardAdminTest, item: BoardAdminItem, index: number): Boa
   return results[key] ?? null
 }
 /** The centre of an opened test: its items as tabs, one at a time, then the points and the runs. */
-function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?: (key: string, kind: BoardItemKind) => Promise<boolean> }) {
+function BoardTestItems({ test, onReplace, onAccept }: { test: BoardAdminTest; onReplace?: (key: string, kind: BoardItemKind) => Promise<boolean>; onAccept?: (key: string, accepted: boolean) => Promise<boolean> }) {
   const items = test.items ?? []
+  const accepted = new Set(test.acceptedItems ?? [])
   const explanation = (item: BoardAdminItem) => test.assessment?.status === 'DONE' ? test.assessment.items?.find(i => (i.itemKey || i.item) === itemKey(item)) : undefined
   const [tab, setTab] = useState(0)
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
@@ -1306,7 +1307,7 @@ function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?:
       {items.map((item, i) => <button key={itemKey(item)} ref={el => { tabs.current[i] = el }} type="button" role="tab" id={`board-review-tab-${test.id}-${itemKey(item)}`}
         aria-selected={i === shown} aria-controls={`board-review-${test.id}-${itemKey(item)}`} tabIndex={i === shown ? 0 : -1}
         className={`board-item-tab ${i === shown ? 'active' : ''}`} onClick={() => setTab(i)} onKeyDown={e => onTabKey(e, i)}>
-        <span className="board-num small">{i + 1}</span>{KIND[item.kind] ? kindLabel(item.kind) : item.kind}<CheckTag check={checkOf(test, item, i)} />
+        <span className="board-num small">{i + 1}</span>{KIND[item.kind] ? kindLabel(item.kind) : item.kind}<CheckTag check={checkOf(test, item, i)} accepted={accepted.has(itemKey(item))} />
       </button>)}
     </div>}
     {items.map((item, i) => {
@@ -1314,6 +1315,7 @@ function BoardTestItems({ test, onReplace }: { test: BoardAdminTest; onReplace?:
       return <BoardItemBlock key={itemKey(item)} id={`board-review-${test.id}-${itemKey(item)}`} labelledBy={`board-review-tab-${test.id}-${itemKey(item)}`} hidden={i !== shown}
         item={item} check={check} explanation={explanation(item)} attestation={isAttestation(test)}>
         {onReplace && !(test.bankTask && !item.itemKey) && <ReplaceItem key={`${itemKey(item)}:${item.taskId ?? ''}`} kind={item.kind} onReplace={kind => onReplace(itemKey(item), kind)} />}
+        {onAccept && check && !check.passed && <AcceptItem accepted={accepted.has(itemKey(item))} onChange={value => onAccept(itemKey(item), value)} />}
         {item.statement && <div className="board-statement-open"><small>{uiText("Условие")}</small><Markdown>{item.statement}</Markdown></div>}
         {item.kind === 'parsons' ? <ParsonsReview item={item} placed={(Array.isArray(test.answers?.[itemKey(item)]) ? test.answers?.[itemKey(item)] as string[] : null)} assembled={check?.program ?? null} />
           : item.kind === 'fix' ? <>
@@ -1398,7 +1400,21 @@ function BoardSummary({ test, assess, saveGrade }: { test: BoardAdminTest; asses
   </aside>
 }
 
-function CheckTag({ check }: { check: BoardCheck | null }) {
+/** «Засчитать»: the teacher counts an item the checks rejected as right; the score and the suggested grade follow. */
+function AcceptItem({ accepted, onChange }: { accepted: boolean; onChange: (accepted: boolean) => Promise<boolean> }) {
+  const [busy, setBusy] = useState(false)
+  const toggle = async () => { setBusy(true); await onChange(!accepted); setBusy(false) }
+  return <p className="board-accept-item">
+    {accepted && <span className="check-tag ok"><Icon name="check" size={14} />{tr(currentLocale(), "засчитано преподавателем", "validé par l’enseignant", "أجازه الأستاذ")}</span>}
+    <button type="button" className="ghost small-button" disabled={busy} onClick={toggle}
+      title={accepted ? undefined : tr(currentLocale(), "Проверка отклонила ответ, но ты считаешь его верным: баллы и предлагаемая оценка пересчитаются", "La vérification a rejeté la réponse, mais tu la considères correcte : les points et la note proposée seront recalculés", "الفحص رفض الإجابة، لكن انت شايفها صحيحة: النقاط والدرجة المقترحة حتتحسب من جديد")}>
+      {accepted ? <><Icon name="x" size={14} /> {tr(currentLocale(), "Не засчитывать", "Ne plus valider", "إلغاء الإجازة")}</> : <><Icon name="check" size={14} /> {tr(currentLocale(), "Засчитать", "Valider", "أجِز")}</>}
+    </button>
+  </p>
+}
+
+function CheckTag({ check, accepted }: { check: BoardCheck | null; accepted?: boolean }) {
+  if (check && !check.passed && accepted) return <span className="check-tag ok" title={tr(currentLocale(), "засчитано преподавателем", "validé par l’enseignant", "أجازه الأستاذ")}><Icon name="check" size={14} />{tr(currentLocale(), "засчитано", "validé", "اتجاز")}</span>
   return !check ? <span className="check-tag">{uiText("не проверено")}</span>
     : check.unavailable ? <span className="check-tag warn" title={uiText("Проверка не запускалась")}><Icon name="x" size={14} />{uiText("проверка недоступна")}</span>
       : <span className={`check-tag ${check.passed ? 'ok' : 'bad'}`}><Icon name={check.passed ? 'check' : 'x'} size={14} />{check.passed ? uiText("верно") : uiText("не верно")}</span>
@@ -1623,6 +1639,13 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
     toast({ tone: 'info', icon: 'award', title: finalGrade ? tr(currentLocale(), `Оценка ${finalGrade} сохранена`, `Note ${finalGrade} enregistrée`, `تم حفظ الدرجة ${finalGrade}`) : tr(currentLocale(), "Оценка снята", "Note retirée", "الدرجة اتشالت"), text: tr(currentLocale(), `${value.displayName} · студент увидит её во вкладке «Оценки и план»`, `${value.displayName} · l’étudiant la verra dans « Notes et plan »`, `${value.displayName} · الطالب حيشوفها في «الدرجات والخطة»`) })
     return true
   }
+  async function accept(key: string, accepted: boolean) {
+    if (!test) return false
+    const value = await request(() => post<BoardAdminTest>(`/admin/board/tests/${test.id}/items/${encodeURIComponent(key)}/accept`, { accepted }))
+    if (!value) return false
+    setTest(value); onSaved()
+    return true
+  }
   async function replace(key: string, kind: BoardItemKind) {
     if (!test) return false
     const value = await request(() => post<BoardAdminTest>(`/admin/board/tests/${test.id}/items/${encodeURIComponent(key)}/replace`))
@@ -1658,7 +1681,7 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
         {test.status === 'CALLED' || test.status === 'CANCELLED' || test.status === 'EXPIRED'
           ? <p className="muted">{test.status === 'CALLED' ? (isAttestation(test) ? uiText("Студент ещё не начал аттестацию: задача выбирается, когда он нажмёт «Начать аттестацию».") : uiText("Студент ещё не начал тест: задания выбираются, когда он нажмёт «Начать тест»."))
             : isAttestation(test) ? uiText("Аттестация не проводилась.") : uiText("Тест не проводился.")}</p>
-          : <BoardTestItems test={test} onReplace={test.status === 'STARTED' ? replace : undefined} />}
+          : <BoardTestItems test={test} onReplace={test.status === 'STARTED' ? replace : undefined} onAccept={test.status === 'FINISHED' && test.results ? accept : undefined} />}
       </section>
     </div>
     <BoardSummary test={test} assess={assess} saveGrade={saveGrade} />

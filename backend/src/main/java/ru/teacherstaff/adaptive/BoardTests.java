@@ -915,8 +915,8 @@ class BoardTests implements DisposableBean {
      */
     private List<Map<String, Object>> studentReport(Map<String, Object> t) {
         if (t.get("results_json") == null || t.get("items_json") == null) return List.of();
-        var results = results(t);
-        var scores = scores(results, (Map<?, ?>) t.get("assessment"));
+        var results = counted(t, results(t));
+        var scores = scores(results, countedAssessment(t, (Map<?, ?>) t.get("assessment")));
         var answers = answers(t);
         var report = new ArrayList<Map<String, Object>>();
         for (var item : items(t)) {
@@ -1525,9 +1525,8 @@ class BoardTests implements DisposableBean {
                 log.warn("Board test {} not assessed: {}", id, e.getMessage());
                 assessment = unavailable(e.getMessage());
             }
-            int grade = grade(results, assessment);
-            String suggestedGrade = attestation(t) && attestationPoints(assessment) == null && grade < 5
-                    ? null : String.valueOf(suggested(items, results, assessment));
+            String suggestedGrade = suggestedWithAccepted(t, items, results, assessment);
+            int grade = grade(counted(t, results), countedAssessment(t, assessment));
             log.info("Board test {} assessed: {}, grade with the verdicts {}, suggested {}", id, assessment.get("status"), grade, suggestedGrade);
             db.update("update board_tests set assessment_json=?,suggested_grade=? where id=?", write(assessment), suggestedGrade, id);
         } catch (RuntimeException e) {
@@ -2061,6 +2060,61 @@ class BoardTests implements DisposableBean {
     }
 
     /**
+     * POST /api/admin/board/tests/{id}/items/{key}/accept: «засчитать» — the teacher counts an item the checks rejected as
+     * right (accepted=false takes it back). The stored checks and the LLM's report stay as they were; the score, the floor,
+     * the suggested grade and the student's report count the item as passed (an attestation: 100 points).
+     */
+    Map<String, Object> accept(long id, String key, boolean accepted) {
+        var t = load(id);
+        if (t.get("results_json") == null) throw new ApiError("BOARD_TEST_NOT_CHECKED", "Тест ещё не проверен");
+        if (items(t).stream().noneMatch(item -> key.equals(itemKey(item)))) throw new NotFoundError("BOARD_ITEM_NOT_FOUND", "Задание не найдено");
+        var keys = new LinkedHashSet<>(accepted(t));
+        if (accepted) {
+            boolean passed = results(t).stream().anyMatch(r -> key.equals(itemKey(r)) && Boolean.TRUE.equals(r.get("passed")));
+            if (passed) throw new ApiError("BOARD_ITEM_PASSED", "Это задание и так прошло проверку");
+            keys.add(key);
+        } else keys.remove(key);
+        db.update("update board_tests set accepted_items_json=? where id=?", keys.isEmpty() ? null : write(List.copyOf(keys)), id);
+        t = load(id);
+        db.update("update board_tests set suggested_grade=? where id=?", suggestedWithAccepted(t, items(t), results(t), (Map<?, ?>) t.get("assessment")), id);
+        log.info("Board test {}: item {} {} by the teacher", id, key, accepted ? "accepted" : "no longer accepted");
+        return adminView(load(id));
+    }
+
+    private Set<String> accepted(Map<String, Object> t) {
+        return t.get("accepted_items_json") == null ? Set.of() : new LinkedHashSet<>(read((String) t.get("accepted_items_json"), new TypeReference<List<String>>() {
+        }));
+    }
+
+    /** The checks as they count: an item the teacher accepted is passed. */
+    private List<Map<String, Object>> counted(Map<String, Object> t, List<Map<String, Object>> results) {
+        var keys = accepted(t);
+        if (keys.isEmpty()) return results;
+        return results.stream().map(r -> {
+            if (!keys.contains(itemKey(r))) return r;
+            var copy = new LinkedHashMap<>(r);
+            copy.put("passed", true);
+            return (Map<String, Object>) copy;
+        }).toList();
+    }
+
+    /** An accepted attestation counts as a full solution (100 points), whatever the LLM's criteria gave. */
+    private Map<?, ?> countedAssessment(Map<String, Object> t, Map<?, ?> assessment) {
+        if (!attestation(t) || accepted(t).isEmpty()) return assessment;
+        var copy = assessment == null ? new LinkedHashMap<Object, Object>() : new LinkedHashMap<Object, Object>(assessment);
+        copy.put("status", "DONE");
+        copy.put("attestationPoints", 100);
+        return copy;
+    }
+
+    private String suggestedWithAccepted(Map<String, Object> t, List<Map<String, Object>> items, List<Map<String, Object>> results, Map<?, ?> assessment) {
+        var counted = counted(t, results);
+        var countedAssessment = countedAssessment(t, assessment);
+        return attestation(t) && attestationPoints(countedAssessment) == null && grade(counted, countedAssessment) < 5
+                ? null : String.valueOf(suggested(items, counted, countedAssessment));
+    }
+
+    /**
      * Everything for the teacher: the items with the solution and the task, the answers, checks, the score, runs, pace, grades.
      */
     private Map<String, Object> adminView(Map<String, Object> t) {
@@ -2072,10 +2126,11 @@ class BoardTests implements DisposableBean {
         view.put("items", t.get("items_json") == null ? null : items(t));
         view.put("answers", t.get("answers_json") == null ? null : answers(t));
         view.put("results", t.get("results_json") == null ? null : results(t));
-        view.put("score", t.get("results_json") == null ? null : score(results(t), (Map<?, ?>) t.get("assessment")));
+        view.put("score", t.get("results_json") == null ? null : score(counted(t, results(t)), countedAssessment(t, (Map<?, ?>) t.get("assessment"))));
+        view.put("acceptedItems", List.copyOf(accepted(t)));
         view.put("runs", runs(t));
         view.put("paceStatus", pace);
-        view.put("floor", floorView(items(t), t.get("results_json") == null ? null : scores(results(t), (Map<?, ?>) t.get("assessment"))));
+        view.put("floor", floorView(items(t), t.get("results_json") == null ? null : scores(counted(t, results(t)), countedAssessment(t, (Map<?, ?>) t.get("assessment")))));
         view.put("ruleGrade", t.get("rule_grade"));
         view.put("assessment", t.get("assessment"));
         view.put("comment", t.get("comment"));

@@ -61,7 +61,7 @@ export interface Progress { language?: CourseLanguage; acceleratedMode?: boolean
 export interface ActiveLesson { language: CourseLanguage; number: number; startedAt: string }
 /** sessionParticipant — counted in the progress statistics (the teacher switches it off for themself, volunteers, test accounts). */
 export interface Student { id: Id; login: string; role?: Role; displayName: string; llmEnabled: Flag; group?: string | null; activeLessons?: ActiveLesson[]; hardModeAllowed?: Flag; hardModeOn?: Flag; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>>; sessionParticipant?: boolean }
-export interface Submission extends Attempt { sourceCode: string; createdAt: string; revokedAt?: string | null }
+export interface Submission extends Attempt { sourceCode: string; createdAt: string; revokedAt?: string | null; acceptedAt?: string | null }
 /** integrative — a complex task of a 3rd iteration; practice — a task of «Тренировочная аттестация». chat — the assistant
  * messages about this task (older ones placed by time); the lesson's chat holds them all. Tasks come in lesson order. */
 export interface LessonDetailTask { id: Id; title: string; statement: string; skillTitle?: string | null; hard?: Flag; replaced?: Flag; replacedAt?: string | null; retakeSkill?: string | null; integrative?: Flag; practice?: Flag; submissions: Submission[]; chat: ChatMessage[] }
@@ -304,6 +304,8 @@ export interface BoardAdminTest extends BoardTestSummary {
   reportVisible?: boolean
   /** Attestation only: the constructs of the covered topics — expected: the reference uses it, used: the student's code (null without an answer). */
   coverage?: BoardCoverage[] | null
+  /** Items the teacher counted as right though the checks rejected them («Засчитать»). */
+  acceptedItems?: string[]
 }
 export interface BoardCoverage { construct: string; title: string; topicTitle: string | null; expected: boolean; used: boolean | null }
 export interface BoardJournal {

@@ -1800,6 +1800,14 @@ public class ApiController {
         return test;
     }
 
+    @PostMapping("/admin/board/tests/{id}/items/{key}/accept")
+    public Map<String, Object> acceptBoardItem(@PathVariable long id, @PathVariable String key, @RequestBody(required = false) Map<String, Object> b, HttpServletRequest r) {
+        admin(r);
+        boolean accepted = b == null || !Boolean.FALSE.equals(b.get("accepted"));
+        log.info("Board test {}: admin {} sets item {} accepted={}", id, uid(r), key, accepted);
+        return boardTests.accept(id, key, accepted);
+    }
+
     @PostMapping("/admin/board/tests/{id}/comment-draft")
     public Map<String, Object> boardCommentDraft(@PathVariable long id, @RequestBody Map<String, Object> body, HttpServletRequest r) {
         admin(r);
@@ -2116,6 +2124,7 @@ public class ApiController {
         db.update("delete from skill_iterations where user_id=? or lesson_id in " + lessons, id, id);
         int lessonCount = db.update("delete from lessons where user_id=?", id);
         db.update("update submissions set revoked_by=null where revoked_by=?", id);
+        db.update("update submissions set accepted_by=null where accepted_by=?", id);
         db.update("delete from pair_results where user_id=?", id);
         db.update("delete from board_tests where user_id=?", id);
         for (String table : List.of("pending_redos", "successful_task_credit", "student_skills", "diagnostic_answers", "diagnostic_skill_results", "student_languages", "sessions"))
@@ -2219,6 +2228,34 @@ public class ApiController {
     }
 
     /**
+     * «Засчитать»: the teacher accepts an attempt the checks rejected. The attempt becomes passed (accepted_at/by), the task is
+     * credited and the progress of its skills is replayed, so the attempt counts at its own time, as if the checks had passed
+     * it; a redo of the task leaves the queue. Undone by the ordinary revoke.
+     */
+    @PostMapping("/admin/students/{id}/lessons/{lessonId}/submissions/{submissionId}/accept")
+    @Transactional
+    public Map<String, Object> acceptSubmission(@PathVariable long id, @PathVariable long lessonId, @PathVariable long submissionId, HttpServletRequest r) {
+        admin(r);
+        var rows = db.queryForList("select s.task_id,s.passed,s.revoked_at from submissions s join lessons l on l.id=s.lesson_id where s.id=? and s.lesson_id=? and l.user_id=?", submissionId, lessonId, id);
+        if (rows.isEmpty()) throw bad("SUBMISSION_NOT_FOUND", "Попытка не найдена");
+        var row = rows.getFirst();
+        long taskId = ((Number) row.get("task_id")).longValue();
+        if (((Number) row.get("passed")).intValue() == 1 || row.get("revoked_at") != null) throw bad("NOT_REJECTED", "Эту попытку проверка не отклоняла или её зачёт уже отменён");
+        if (count("select count(*) from submissions where lesson_id=? and task_id=? and passed=1", lessonId, taskId) > 0) throw bad("ALREADY_ACCEPTED", "Задача в этом уроке уже засчитана");
+        db.update("update submissions set passed=1,accepted_at=?,accepted_by=? where id=?", Instant.now().toString(), uid(r), submissionId);
+        db.update("insert or ignore into successful_task_credit(user_id,task_id) values(?,?)", id, taskId);
+        db.update("delete from pending_redos where user_id=? and task_id=?", id, taskId);
+        var skills = db.queryForList("select skill_code from task_target_skills where task_id=?", String.class, taskId);
+        // An accelerated topic keeps its credits per submission (AcceleratedProgress), an ordinary one is replayed in order.
+        int number = db.queryForObject("select coalesce(language_lesson_number,lesson_number) from lessons where id=?", Integer.class, lessonId);
+        if (!retakes.outsideIterations(lessonId, taskId))
+            for (String skill : skills) if (accelerated.initialized(id, skill)) credit(id, skill, lessonId, number, taskId, submissionId); else replayProgress(id, skill);
+        practices.solved(lessonId, taskId);
+        log.info("Admin {} accepted rejected submission {} (task {}) of student {} in lesson {}; skills {} recalculated", uid(r), submissionId, taskId, id, lessonId, skills);
+        return obj("acceptedSubmission", submissionId, "skills", skills);
+    }
+
+    /**
      * A task sent back during a lesson and not solved before the lesson ended must not get lost: it moves to the redo queue.
      */
     private void queueUnsolvedRedos(long user, long lessonId) {
@@ -2246,7 +2283,7 @@ public class ApiController {
         for (var t : tasks) {
             t.put("integrative", ((Number) t.get("integrative")).intValue() == 1);
             t.put("practice", ((Number) t.get("practice")).intValue() == 1);
-            var submissions = db.queryForList("select id,source_code as sourceCode,passed,runner_output as output,console_json,grader,review_json,created_at as createdAt,revoked_at as revokedAt from submissions where lesson_id=? and task_id=? order by id", lessonId, t.get("id"));
+            var submissions = db.queryForList("select id,source_code as sourceCode,passed,runner_output as output,console_json,grader,review_json,created_at as createdAt,revoked_at as revokedAt,accepted_at as acceptedAt from submissions where lesson_id=? and task_id=? order by id", lessonId, t.get("id"));
             for (var x : submissions) {
                 x.put("console", consoleView(x.remove("console_json")));
                 Object reviewJson = x.remove("review_json");

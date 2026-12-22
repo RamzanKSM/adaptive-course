@@ -1724,6 +1724,13 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
     toast({ tone: 'info', icon: 'refresh', title: uiText("Зачёт отменён"), text: result.redoInOpenLesson ? tr(currentLocale(), "Задача снова ждёт решения в текущем уроке", "L’exercice attend à nouveau une solution dans le cours actuel", "التمرين منتظر الحل تاني في الدرس الحالي") : tr(currentLocale(), "Задача будет первой в следующем уроке студента", "L’exercice sera le premier du prochain cours de l’étudiant", "التمرين حيكون أول تمرين في درس الطالب الجاي") })
     reloadProgress(); open(lesson, true)
   }
+  async function accept(lesson: Lesson, task: { id: Id; title: string }, submission: Id) {
+    if (!window.confirm(tr(currentLocale(), `Засчитать эту попытку задачи «${task.title}»? Задача будет решена, прогресс по теме будет пересчитан.`, `Valider cette tentative de « ${task.title} » ? L’exercice sera résolu et la progression recalculée.`, `تجيز المحاولة دي للتمرين «${task.title}»؟ التمرين حيتحسب محلول والتقدم في الموضوع حيتحسب من جديد.`))) return
+    const result = await request(() => post<{ acceptedSubmission: Id }>(`/admin/students/${student.id}/lessons/${lesson.id}/submissions/${submission}/accept`))
+    if (!result) return
+    toast({ tone: 'info', icon: 'check', title: tr(currentLocale(), 'Решение засчитано', 'Solution validée', 'الحل اتجاز'), text: task.title })
+    reloadProgress(); open(lesson, true)
+  }
   async function reopen(skill: SkillProgress) {
     if (!window.confirm(tr(currentLocale(), `Снять освоение темы «${skill.title}» у студента ${student.displayName}? Тема начнётся заново по текущему режиму студента. Решённые задачи и баллы останутся, XP за тему вернётся при новом освоении. Отменить это кнопкой нельзя.`, `Retirer la maîtrise de « ${skill.title} » à ${student.displayName} ? La notion recommencera selon le mode actuel de l’élève. Les solutions et les points restent ; les XP seront rendus après une nouvelle maîtrise. Cette action ne peut pas être annulée par un bouton.`, `تلغي إتقان «${skill.title}» للطالب ${student.displayName}؟ الموضوع حيبدأ من جديد حسب وضع الطالب الحالي. الحلول والدرجات بتبقى، وXP الموضوع برجع بعد الإتقان من جديد. ما في زر للتراجع عن الخطوة دي.`))) return
     const result = await request(() => post<{ skillCode: string }>(`/admin/students/${student.id}/topics/${encodeURIComponent(skill.skillCode)}/reopen`))
@@ -1775,7 +1782,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
           {!detail.lesson.finishedAt && <button className="ghost small-button" onClick={() => finishLesson(detail.lesson)}><Icon name="flag" size={15} /> {uiText("Завершить урок")}</button>}
         </div>
         <h3 className="section-title">{uiText("Задачи и попытки")}</h3>
-        {detail.tasks.length ? <div className="detail-task-list">{detail.tasks.map((t, i) => <LessonTaskRow key={t.id} task={t} number={i + 1} language={detail.lesson.language ?? 'JAVA'} onRevoke={() => revoke(detail.lesson, t)} />)}</div>
+        {detail.tasks.length ? <div className="detail-task-list">{detail.tasks.map((t, i) => <LessonTaskRow key={t.id} task={t} number={i + 1} language={detail.lesson.language ?? 'JAVA'} onRevoke={() => revoke(detail.lesson, t)} onAccept={submission => accept(detail.lesson, t, submission)} />)}</div>
           : <p className="muted">{uiText("Задач в этом уроке не было.")}</p>}
         <h3 className="section-title">{uiText("Чат")}</h3>
         {detail.chat.length ? <div className="messages static" ref={chatRef}>{detail.chat.map(m => <div key={m.id} className={`message ${m.role === 'STUDENT' ? 'student' : 'assistant'}`}><Markdown>{m.content}</Markdown><small>{m.role === 'STUDENT' ? uiText("Студент") : uiText("Помощник")} · {fmt(m.createdAt)}</small></div>)}</div> : <p className="muted">{uiText("Переписки не было.")}</p>}
@@ -1792,7 +1799,7 @@ const timeKey = (value?: string | null) => (value ?? '').slice(0, 19).replace('T
  * One task of a lesson in the teacher's view: a compact row (status, topic, attempts, questions to the assistant); opened,
  * the statement and, in time order, the attempts and the assistant messages about the task.
  */
-function LessonTaskRow({ task: t, number, language, onRevoke }: { task: LessonDetailTask; number: number; language: CourseLanguage; onRevoke: () => void }) {
+function LessonTaskRow({ task: t, number, language, onRevoke, onAccept }: { task: LessonDetailTask; number: number; language: CourseLanguage; onRevoke: () => void; onAccept: (submission: Id) => void }) {
   const locale = currentLocale()
   const credited = t.submissions.some(a => a.passed && !a.revokedAt)
   const revoked = !credited && t.submissions.some(a => a.revokedAt)
@@ -1825,7 +1832,7 @@ function LessonTaskRow({ task: t, number, language, onRevoke }: { task: LessonDe
         {credited && <button className="ghost danger small-button" onClick={onRevoke} title={uiText("Студенту придётся решить задачу заново")}><Icon name="refresh" size={14} /> {uiText("Отменить зачёт")}</button>}
       </div>
       {timeline.length ? <div className="task-timeline">{timeline.map(item => item.attempt
-        ? <details key={`a${item.attempt.id}`} className="timeline-attempt"><summary className={item.attempt.revokedAt ? 'revoked' : item.attempt.passed ? 'passed' : 'not-passed'}><Icon name={item.attempt.revokedAt ? 'refresh' : item.attempt.passed ? 'check' : 'x'} size={14} /> {item.attempt.revokedAt ? tr(locale, `зачёт отменён ${fmt(item.attempt.revokedAt)}`, `validation annulée ${fmt(item.attempt.revokedAt)}`, `الإجازة أُلغيت ${fmt(item.attempt.revokedAt)}`) : item.attempt.passed ? uiText("принято") : uiText("не принято")} · {fmt(item.attempt.createdAt)}</summary><pre>{item.attempt.sourceCode}</pre>{item.attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}{item.attempt.review ? <ReviewVerdict review={item.attempt.review} /> : item.attempt.output && <pre>{item.attempt.output}</pre>}{item.attempt.console && <ConsolePanel run={item.attempt.console} origin="attempt" language={language} />}</details>
+        ? <details key={`a${item.attempt.id}`} className="timeline-attempt"><summary className={item.attempt.revokedAt ? 'revoked' : item.attempt.passed ? 'passed' : 'not-passed'}><Icon name={item.attempt.revokedAt ? 'refresh' : item.attempt.passed ? 'check' : 'x'} size={14} /> {item.attempt.revokedAt ? tr(locale, `зачёт отменён ${fmt(item.attempt.revokedAt)}`, `validation annulée ${fmt(item.attempt.revokedAt)}`, `الإجازة أُلغيت ${fmt(item.attempt.revokedAt)}`) : item.attempt.passed ? (item.attempt.acceptedAt ? tr(locale, `засчитано преподавателем ${fmt(item.attempt.acceptedAt)}`, `validé par l’enseignant ${fmt(item.attempt.acceptedAt)}`, `أجازه الأستاذ ${fmt(item.attempt.acceptedAt)}`) : uiText("принято")) : uiText("не принято")} · {fmt(item.attempt.createdAt)}</summary>{!credited && !item.attempt.passed && !item.attempt.revokedAt && <button className="ghost small-button accept-attempt" onClick={() => onAccept(item.attempt!.id)} title={tr(locale, 'Проверка отклонила решение, но ты считаешь его верным', 'La vérification a rejeté la solution, mais tu la considères correcte', 'الفحص رفض الحل، لكن انت شايفو صحيح')}><Icon name="check" size={14} /> {tr(locale, 'Засчитать', 'Valider', 'أجِز')}</button>}<pre>{item.attempt.sourceCode}</pre>{item.attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}{item.attempt.review ? <ReviewVerdict review={item.attempt.review} /> : item.attempt.output && <pre>{item.attempt.output}</pre>}{item.attempt.console && <ConsolePanel run={item.attempt.console} origin="attempt" language={language} />}</details>
         : <div key={`m${item.message!.id}`} className={`message ${item.message!.role === 'STUDENT' ? 'student' : 'assistant'}`}><Markdown>{item.message!.content}</Markdown><small>{item.message!.role === 'STUDENT' ? uiText("Студент") : uiText("Помощник")} · {fmt(item.message!.createdAt)}</small></div>)}</div>
         : <p className="muted small">{uiText("Попыток не было.")}</p>}
     </div>

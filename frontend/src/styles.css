@@ -1522,6 +1522,9 @@ button.ghost.board-run-button { padding: 9px 16px; border: 2px solid var(--brand
 .board-call-editor .small-button { margin: 0; }
 .board-station-note { display: inline-flex; align-items: center; gap: 4px; flex-basis: auto; }
 .board-replace-button { justify-self: start; margin: 0; }
+.board-item-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.board-accept-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.timeline-attempt .accept-attempt { margin: 8px 0; }
 .board-replace { margin: 0; }
 .board-stations { display: grid; gap: 12px; margin-top: 14px; }
 .board-stations .card-title, .board-stations > p { margin: 0; }

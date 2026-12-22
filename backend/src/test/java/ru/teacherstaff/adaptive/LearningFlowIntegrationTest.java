@@ -866,6 +866,36 @@ class LearningFlowIntegrationTest {
     assertEquals(1,db.queryForObject("select count(*) from successful_task_credit where user_id=? and task_id=?",Integer.class,student,task),"solving it again earns the credit back");
   }
 
+  @Test void theTeacherAcceptsARejectedAttemptAndItCountsLikeAPassedOne() throws Exception {
+    String token=createStudentAndLogin("accept-student"); long student=studentId("accept-student"); submitDiagnostic(token,student,false);
+    db.update("insert into student_skills(user_id,skill_code,completed_iterations,iteration_successes,mastered) select ?,code,3,0,1 from skills where code<>'BASIC_CODE_READING' and language='JAVA'",student);
+    int lesson1=start(token); solve(token,2); assertProgress(student,0,0,2);
+    long lessonId=db.queryForObject("select id from lessons where user_id=? and lesson_number=?",Long.class,student,lesson1);
+    long task=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("task").path("id").asLong();
+    var rejected=json.readTree(mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("taskId",task,"sourceCode","WRONG")))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertFalse(rejected.path("passed").asBoolean());
+    long submission=rejected.path("id").asLong();
+    finish(token,lesson1);
+    db.update("insert into pending_redos(user_id,task_id) values(?,?)",student,task); // as after a revoke of this task
+    String admin=login("admin","admin-pass");
+    mvc.perform(post("/api/admin/students/{id}/lessons/{l}/submissions/{s}/accept",student,lessonId,submission).cookie(cookie(token))).andExpect(status().isBadRequest());
+    mvc.perform(post("/api/admin/students/{id}/lessons/{l}/submissions/{s}/accept",student,lessonId,submission).cookie(cookie(admin))).andExpect(status().isOk());
+    // The third task of the lesson closes the first iteration, in that lesson, as if the checks had passed it.
+    assertProgress(student,1,0,0);
+    assertEquals(lessonId,db.queryForObject("select lesson_id from skill_iterations where user_id=? and skill_code='BASIC_CODE_READING'",Long.class,student));
+    assertEquals(1,db.queryForObject("select count(*) from successful_task_credit where user_id=? and task_id=?",Integer.class,student,task));
+    assertEquals(0,db.queryForObject("select count(*) from pending_redos where user_id=?",Integer.class,student),"an accepted task is not redone");
+    var detail=json.readTree(mvc.perform(get("/api/admin/students/{id}/lessons/{l}",student,lessonId).cookie(cookie(admin))).andReturn().getResponse().getContentAsString());
+    var accepted=findTask(detail,task).path("submissions").path(0);
+    assertEquals(1,accepted.path("passed").asInt()); assertFalse(accepted.path("acceptedAt").isNull());
+    var again=json.readTree(mvc.perform(post("/api/admin/students/{id}/lessons/{l}/submissions/{s}/accept",student,lessonId,submission).cookie(cookie(admin))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
+    assertEquals("NOT_REJECTED",again.path("error").asText());
+    // The ordinary revoke undoes it.
+    mvc.perform(post("/api/admin/students/{id}/lessons/{l}/tasks/{t}/revoke",student,lessonId,task).cookie(cookie(admin))).andExpect(status().isOk());
+    assertProgress(student,0,0,2);
+    assertEquals(1,db.queryForObject("select count(*) from pending_redos where user_id=? and task_id=?",Integer.class,student,task));
+  }
+
   @Test void aReopenedTopicStartsOverAndOldSolutionsNoLongerCount() throws Exception {
     String token=createStudentAndLogin("reopen-student"); long student=studentId("reopen-student"); submitDiagnostic(token,student,false);
     prepareOnlySkill(student,"BASIC_CODE_READING");
