@@ -1717,6 +1717,7 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 
 /* The board screen's bottom row and the expected output. */
 .board-actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: none; }
+.parsons .board-actions-row { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 12px 0 16px; background: var(--bg); }
 .board-actions-row .board-next { margin-inline-start: auto; }
 .board-actions-row button.board-run-button { min-height: 52px; padding: 12px 22px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 18px; }
 .board-statement .expected h3 { font-size: 16px; }

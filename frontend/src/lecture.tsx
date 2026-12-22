@@ -36,6 +36,16 @@ export function splitStatement(statement: string): { text: string; expected: { b
   return { text: example.rest, expected: { before: example.section!.slice(0, at).trim(), output: blocks[0][2], after: example.section!.slice(end).trim() }, hint: hint.section }
 }
 
+/** The statement without the code block that only repeats what the editor already shows on the same screen. */
+export function withoutShownCode(text: string, shown: string) {
+  const lines = (code: string) => code.split('\n').map(line => line.trim()).filter(line => line && !/^(\/\/|#)/.test(line))
+  const visible = new Set(lines(shown))
+  return text.replace(/:?[ \t]*\n+```(?:java|python)[^\n]*\n([\s\S]*?)^```[ \t]*$/gm, (block, code: string) => {
+    const own = lines(code)
+    return own.length > 1 && own.every(line => visible.has(line)) ? '.' : block
+  })
+}
+
 type Section = { title: string; body: string }
 /** The lecture by its top-level headings; intro — the text before the first one. */
 function lectureSections(content: string): { intro: string; sections: Section[] } {

@@ -8,7 +8,7 @@ import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import CodeMirror from '@uiw/react-codemirror'
 import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { HeaderContext, HeaderTabs, Route, RouteMark } from './header'
-import { LecturePage, LecturePanel, splitStatement } from './lecture'
+import { LecturePage, LecturePanel, splitStatement, withoutShownCode } from './lecture'
 import { ProfileView, saveLocale } from './profile'
 import { api, ApiError, humanize, onUnauthorized, patch, post, remove, stationToken } from './api'
 import { achievements, commonAchievements, experience, skillState, type SkillState, ITERATIONS, iterationTasks, parseDate, skillClosed, skillPercent, skillStarted, streak, XP } from './game'
@@ -973,7 +973,7 @@ function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, con
   useEffect(() => { if (attempt) resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [attempt, tries])
   const passed = !!attempt?.passed
   const ask = () => onAskAssistant?.(tr(currentLocale(), `Мою отправку не приняли. Вот что сказала проверка:\n\n${attempt?.output ?? ''}\n\nПомоги понять, в чём ошибка, но не пиши готовое решение.`, `Ma soumission n’a pas été acceptée. Voici le résultat de la vérification :\n\n${attempt?.output ?? ''}\n\nAide-moi à comprendre l’erreur sans écrire la solution complète.`, `حلي ما اتقبل. دي نتيجة الفحص:\n\n${attempt?.output ?? ''}\n\nساعدني أفهم الخطأ بدون ما تكتب الحل كامل.`))
-  const { text, expected, hint } = useMemo(() => splitStatement(task.statement), [task.statement])
+  const { text, expected, hint } = useMemo(() => splitStatement(withoutShownCode(task.statement, task.starterCode ?? '')), [task.statement, task.starterCode])
   const [hintOpen, setHintOpen] = useState(false)
   return <section className={`task ${passed ? 'is-passed' : ''} ${task.hard ? 'hard-task' : ''}`}>
     <div className="task-head"><h2 className="title">{task.title}</h2>

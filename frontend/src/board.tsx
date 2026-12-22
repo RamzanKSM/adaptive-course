@@ -3,7 +3,7 @@ import { AttestationPulse, CheckpointBanner, checkpointEndedText } from './attes
 import './board-controls.css'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { saveLocale } from './profile'
-import { splitStatement } from './lecture'
+import { splitStatement, withoutShownCode } from './lecture'
 import { uiText } from './uiText'
 import { CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
@@ -418,7 +418,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
       {items.map((item, i) => {
         const displayed = displayedItems.get(itemKey(item)) ?? item
         const { title, statement } = displayed
-        const parts = statement ? splitStatement(statement) : null
+        const parts = statement ? splitStatement(withoutShownCode(statement, item.kind === 'parsons' ? [item.before, ...item.lines.map(l => l.text), item.after].join('\n') : item.kind === 'fix' ? item.program : starterOf(item))) : null
         const awaitingLocale = test.contentLocale != null && test.contentLocale !== locale
         const translating = awaitingLocale || displayed.translationStatus === 'pending'
         const unavailable = !awaitingLocale && displayed.translationStatus === 'unavailable'
