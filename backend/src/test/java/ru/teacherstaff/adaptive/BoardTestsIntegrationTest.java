@@ -142,6 +142,23 @@ class BoardTestsIntegrationTest {
     mvc.perform(delete("/api/station").header("X-Board-Station", stationToken)).andExpect(status().isNoContent());
   }
 
+  /** The language is the student's own, kept in the profile: the shared board PC gives his items in it, whatever its browser asks for. */
+  @Test void theBoardSpeaksTheLanguageOfTheStudentsProfile() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("lang-fr", "Пьер", "LANG"); long student = studentId("lang-fr");
+    String topic = skill("BT_LANG", 2);
+    long task = codeTask(topic, 2, "CURATED", "curated:lang:1");
+    expect(token, patch("/api/me/locale").contentType(MediaType.APPLICATION_JSON).content("{\"locale\":\"en\"}"), status().isBadRequest(), "LOCALE_UNKNOWN");
+    assertEquals("fr", read(token, patch("/api/me/locale").contentType(MediaType.APPLICATION_JSON).content("{\"locale\":\"fr\"}")).path("uiLocale").asText());
+    assertEquals("fr", db.queryForObject("select ui_locale from users where id=?", String.class, student));
+    long id = read(admin, post("/api/admin/board/call").contentType(MediaType.APPLICATION_JSON).content("{\"userId\":" + student + ",\"language\":\"JAVA\",\"taskId\":" + task + "}")).path("id").asLong();
+    String stationToken = stationToken(admin);
+    assertEquals("fr", station(stationToken, post("/api/station/tests/{id}/start", id).header("Accept-Language", "ru")).path("contentLocale").asText());
+    assertEquals("fr", station(stationToken, get("/api/station/current").header("Accept-Language", "ru")).path("test").path("contentLocale").asText());
+    finishNow(admin, id);
+    mvc.perform(delete("/api/station").header("X-Board-Station", stationToken)).andExpect(status().isNoContent());
+  }
+
   @Test void theKindsAreChosenAtTheCallAndGiveTheTime() throws Exception {
     String admin = login("admin", "admin-pass");
     String token = createStudent("kd-a", "Карина", "K-1"); long a = studentId("kd-a");

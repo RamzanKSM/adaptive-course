@@ -488,7 +488,7 @@ button.link.lecture-open { margin: 16px 20px 0; }
 .lesson-item span { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .lesson-item span.live { color: var(--success); }
 .lesson-item:hover { background: var(--brand-soft); }
-.lesson-item.selected { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.lesson-item.selected { background: var(--brand-soft); }
 .detail-task { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .detail-task > b { display: block; margin-bottom: 4px; }
 details { margin-top: 8px; }
@@ -731,7 +731,7 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
 .skill-row.gap .skill-name::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--flame); margin-left: 2px; }
 .topic-meta { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .diag-chip { display: inline-flex; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.diag-chip.ok { background: var(--brand-soft); color: var(--brand-ink); }
+.diag-chip.ok { background: var(--success-soft); color: var(--success-ink); }
 .diag-chip.gap { background: var(--warn-soft); color: var(--warn-ink); }
 .course-cover .cover-text { flex: 1; min-width: 0; }
 .cover-bar { height: 6px; margin: 7px 0 3px; border-radius: var(--radius); background: var(--layer); overflow: hidden; }
@@ -750,7 +750,7 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
 .danger-zone input { background: var(--surface); font-family: var(--font-mono); }
 button.ghost.danger { color: var(--danger-ink); border-color: var(--danger-line); }
 button.ghost.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
-button.danger-solid { background: var(--danger); color: #fff; box-shadow: 0 10px 24px -12px rgb(229 72 77 / .8); }
+button.danger-solid { background: var(--danger); color: #fff; }
 button.danger-solid:hover:not(:disabled) { background: #8f1a11; }
 
 /* ───────── Admin lesson actions ───────── */
@@ -800,6 +800,7 @@ summary.revoked { color: var(--warn-ink); }
 .setting-row:first-child { border-top: 0; }
 .setting-row > div:first-child { display: grid; gap: 2px; }
 .setting-row b { font-size: 14.5px; }
+.effort-options button { position: relative; }
 .default-mark { position: absolute; top: 0; right: 4px; color: var(--brand); font-size: 14px; line-height: 1; }
 .limit-input { display: grid; justify-items: end; gap: 3px; }
 .limit-input input { width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -1606,6 +1607,7 @@ button.console-hide { margin-inline-start: auto; min-height: 30px; padding: 4px 
 button.console-hide:hover { background: rgb(255 255 255 / .12); }
 .rows .small-button { margin: 0; }
 .switch, .switch span { border-radius: 15px; }
+.switch { min-height: 30px; height: 30px; }
 @media (max-width: 560px) { .output-compare .compare-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Figures of a page as one ruled strip. */
@@ -1733,3 +1735,39 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 .status-chip { font-family: var(--font-body); letter-spacing: 0; }
 .board-range-note { font-weight: 400; font-size: 14px; }
 .board-statement-small .markdown { margin-top: 8px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* ───────── The teacher's students: the list, the open card ───────── */
+.students-desk { display: grid; grid-template-columns: 440px minmax(0, 1fr); }
+.students-tools { display: grid; gap: 10px; margin-bottom: 12px; }
+.students-tools .period { margin: 0; justify-self: start; }
+.student-rows, .desk-groups { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.student-rows li, .desk-groups li { border-bottom: 1px solid var(--line); }
+.student-rows button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 58px; padding: 8px 10px; border: 0; border-radius: 0; background: none; color: var(--ink); text-align: start; }
+.student-rows button:hover { background: var(--bg); }
+.student-rows button.selected { background: var(--brand-soft); }
+.student-meta b { font-weight: 600; }
+.student-state { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
+.desk-groups li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 0; }
+.desk-groups li > :last-child { margin: 0 0 0 auto; }
+.desk-tool { margin-bottom: 16px; }
+.desk-tool:not(.card) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.desk-tool > * { margin: 0; }
+.desk-main.student-detail { position: static; max-height: none; overflow: visible; }
+.student-detail .detail-head { justify-content: space-between; flex-wrap: wrap; }
+.course-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 36px; margin-top: 20px; border-top: 2px solid var(--ink); }
+.course-columns > div { padding: 14px 0 0; min-width: 0; }
+.course-columns h3 { margin: 0 0 8px; font-size: 16px; }
+.course-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; }
+.course-facts > div { display: flex; flex-direction: column; }
+.course-facts dd { margin: 0; font: 700 24px/1.1 var(--font-display); }
+.course-facts dt { font-size: 13px; color: var(--muted); }
+.student-access { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+.student-access > * { margin: 0 !important; }
+.student-access .danger-zone:not(.open) { margin-inline-start: auto !important; padding: 0; border: 0; }
+.student-access .danger-zone.open { flex-basis: 100%; }
+@media (max-width: 1100px) { .students-desk { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) { .desk-tool:not(.card) { grid-template-columns: minmax(0, 1fr); } }
+.desk-bar .switch-label { margin: 0; }
+[dir="rtl"] .icon-arrow { transform: scaleX(-1); }
+.board-attest-form .board-minutes { padding: 0; }
+.settings-page + .card, .analytics + .analytics { margin-top: 16px; }

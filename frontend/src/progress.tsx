@@ -6,7 +6,7 @@ import { Tile } from './analytics'
 import { ChartPoint, ChartSeries, LineChart, LineKey, SERIES_COLORS } from './charts'
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
-import { GroupFilter, groupCounts, groupTitle, inGroup, NO_GROUP, useGroupFilter } from './groups'
+import { groupCounts, groupTitle, inGroup, NO_GROUP, useGroupFilter } from './groups'
 import { dayNumber, dayString, decimal, lagText, plural, SessionChart, sessionText, shortDay, signedLag, StatusChip, STATUS_ORDER, todayUtc, topics } from './session'
 import type { CourseLanguage, Id, ProgressFlag, ProgressReport, ProgressStudent } from './types'
 
@@ -211,9 +211,6 @@ export function ProgressAnalytics({ request, onOpenStudent, focus }: { request: 
       </div>
     </div>
 
-    {report && scope && <div className="group-bar enter">
-      <GroupFilter allLabel={uiText("Все группы")} total={scope.total} groups={scope.counts.groups} ungrouped={scope.counts.ungrouped} value={group} onChange={value => { setGroup(value); setSelectedId(null) }} />
-    </div>}
 
     {!report || !scope || !ctx ? <div className="sk sk-card" /> : <div className={`progress-body ${loading ? 'is-refreshing' : ''}`}>
       <Tiles scope={scope} ctx={ctx} diagnostic={view.diagnostic} rangeLabel={rangeLabel} />

@@ -23,7 +23,7 @@ import { LlmSettingsView, PracticeSettingsView } from './settings'
 import { DrawSettingsView } from './wheel'
 import { ConsolePanel, consoleText, type ConsoleOrigin } from './console'
 import { HardModeDialog, HardModeSwitch, WarningTape } from './hardmode'
-import { GroupFilter, GroupOptions, groupCounts, groupsOf, inGroup, useGroupFilter } from './groups'
+import { GroupOptions, groupCounts, groupsOf, inGroup, useGroupFilter } from './groups'
 import { GroupPicker, ScheduleEditor, useSchedule } from './schedule'
 import type { ActiveLesson, Attempt, LessonDetailTask, AttestationPractice, BoardFormat, ChatMessage, ChatQuota, ConsoleRun, CourseLanguage, Diagnostic, Id, LearningNext, Lesson, LessonDetail, LessonOutlineTask, LlmStatus, MeResponse, Practice, PracticeAttempt, PracticeByLanguage, Progress, Retake, RetakeHistory, SkillProgress, Student, Task, User, Review, OutputMismatch } from './types'
 
@@ -915,6 +915,7 @@ function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, p
     <TaskEditor task={task} code={code} onCodeChange={updateCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
       restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} practiceSave={practice ? { status: saveStatus, retry: () => void flush(), flush } : undefined} />
     <aside className="help">
+      {!lecture && <h2 className="side-title">{tr(currentLocale(), 'Помощник', 'Assistant', 'المساعد')}</h2>}
       {lecture && <div className="help-tabs" role="group" aria-label={tr(currentLocale(), 'Справка', 'Aide', 'المساعدة')}>
         <button type="button" aria-pressed={side === 'lecture'} onClick={() => setSide('lecture')}>{lectureTab}</button>
         <button type="button" aria-pressed={side === 'chat'} onClick={() => setSide('chat')}>{chatTab}</button></div>}
@@ -1481,8 +1482,11 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
   const [view, setView] = useState<'students' | 'progress' | 'pairs' | 'board' | 'llm' | 'settings'>('students')
   const toast = useToast()
   const [groupFilter, setGroupFilter] = useGroupFilter(students ? [...new Set(students.map(s => s.group).filter((g): g is string => !!g))] : null)
-  /** Picking a group also fills it in for the next new account, the usual way to add students to a group. */
-  const chooseGroup = (value: string) => { setGroupFilter(value); setGroup(groupsOf(value).length === 1 ? value : '') }
+  const [tool, setTool] = useState<'new' | 'groups' | null>(null)
+  const [presence, setPresence] = useState<'all' | 'lesson' | 'away'>('all')
+  const [search, setSearch] = useState('')
+  /** The chosen group is filled in for a new account, the usual way to add students to a group. */
+  const openTool = (next: 'new' | 'groups') => { if (next === 'new') setGroup(groupsOf(groupFilter).length === 1 ? groupFilter : ''); setTool(current => current === next ? null : next) }
   const schedule = useSchedule(request)
   // The open card follows the list: a renamed group or changed login shows there too.
   const load = useCallback(() => request(() => api<{ students: Student[] }>('/admin/students')).then(s => {
@@ -1535,57 +1539,71 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
   }, [])
   const configDisabled = globalLlm?.reason === 'DISABLED_BY_CONFIGURATION'
   const groupList = students ? groupCounts(students, s => s.group).groups.map(g => g.name) : null
-  const tabs = <><HeaderTabs tabs={TEACHER_TABS} active={view} onSelect={id => { if (id === 'progress') setProgressFocus(null); setView(id) }} />{view !== 'settings' && <GroupPicker groups={groupList} slots={schedule.slots} current={schedule.current} />}</>
+  const tabs = <><HeaderTabs tabs={TEACHER_TABS} active={view} onSelect={id => { if (id === 'progress') setProgressFocus(null); setView(id) }} />{view !== 'settings' && <GroupPicker groups={groupList} ungrouped={!!students?.some(s => !s.group)} slots={schedule.slots} current={schedule.current} />}</>
   if (view === 'progress') return <>{tabs}<ProgressAnalytics request={request} onOpenStudent={openStudent} focus={progressFocus} /></>
   if (view === 'pairs') return <>{tabs}<PairWork request={request} groups={groupList} current={schedule.current} /></>
   if (view === 'board') return <>{tabs}<BoardAdmin request={request} groups={groupList} onBecomeStation={onBecomeStation} /></>
   if (view === 'llm') return <>{tabs}<LlmAnalytics request={request} /></>
-  if (view === 'settings') return <>{tabs}<PracticeSettingsView request={request} /><LlmSettingsView request={request} /><DrawSettingsView request={request} /></>
+  if (view === 'settings') return <>{tabs}<LlmSettingsView request={request} /><PracticeSettingsView request={request} /><DrawSettingsView request={request} /></>
   const counts = groupCounts(students ?? [], s => s.group)
   const groupNames = counts.groups.map(g => g.name)
   const visible = students?.filter(s => inGroup(groupFilter, s.group)) ?? null
-  const studying = visible?.filter(s => s.activeLessons?.length).length ?? 0
-  const filtered = !!students && !!visible && visible.length !== students.length
-  return <>{tabs}<section className="admin">
-    <div className="admin-main">
-      <div className="enter">
-        <h1 className="display small">{uiText("Студенты")}{students && <span className="count-badge" title={filtered ? tr(currentLocale(), `показано ${visible!.length} из ${students.length}`, `${visible!.length} affichés sur ${students.length}`, `المعروض ${visible!.length} من ${students.length}`) : undefined}>{filtered ? `${visible!.length}/${students.length}` : students.length}</span>}</h1>
-        {studying > 0 && <p className="studying-now"><span className="live-dot" aria-hidden="true" />{uiText("Сейчас занимаются:")} {studying}</p>}
-      </div>
-      <div className="card setting enter">
-        <span className="chip-icon"><Icon name="sparkle" size={18} /></span>
-        <div><h2 className="card-title">{uiText("LLM для курса")}</h2>
-          <p className="muted small">{!globalLlm ? uiText("Загружаем…") : globalLlm.globallyEnabled ? uiText("Помощник и генерация контента включены") : configDisabled ? uiText("Отключена в настройках сервера (APP_LLM_ENABLED)") : uiText("Выключена для всех студентов")}</p></div>
+  const inLesson = (student: Student) => !!student.activeLessons?.length
+  const studying = visible?.filter(inLesson).length ?? 0
+  const needle = search.trim().toLocaleLowerCase()
+  const listed = visible?.filter(s => (presence === 'all' || inLesson(s) === (presence === 'lesson')) && `${s.displayName} ${s.login}`.toLocaleLowerCase().includes(needle))
+    .sort((a, b) => Number(inLesson(b)) - Number(inLesson(a))) ?? null
+  const t = (ru: string, fr: string, ar: string) => tr(currentLocale(), ru, fr, ar)
+  const presences = [['all', t('Все', 'Tous', 'الكل'), visible?.length ?? 0], ['lesson', t('В уроке', 'En leçon', 'في الدرس'), studying], ['away', t('Не в уроке', 'Hors leçon', 'ما في الدرس'), (visible?.length ?? 0) - studying]] as const
+  return <>{tabs}<section className="analytics">
+    <header className="desk-bar">
+      <h1 className="display small">{uiText("Студенты")}</h1>
+      <label className="switch-label" title={!globalLlm ? undefined : globalLlm.globallyEnabled ? uiText("Помощник и генерация контента включены") : configDisabled ? uiText("Отключена в настройках сервера (APP_LLM_ENABLED)") : uiText("Выключена для всех студентов")}>
         <Switch checked={!!globalLlm?.globallyEnabled} disabled={!globalLlm || configDisabled} onChange={toggleGlobal} label={uiText("LLM для курса")} />
+        <span>{uiText("LLM для курса")}{configDisabled && <small className="muted"> · {t('отключена на сервере', 'désactivé sur le serveur', 'مقفول في السيرفر')}</small>}</span></label>
+      <div className="desk-bar-end">
+        <button type="button" className="ghost small-button" aria-expanded={tool === 'groups'} onClick={() => openTool('groups')}>{t('Группы и расписание', 'Groupes et emploi du temps', 'المجموعات والجدول')}</button>
+        <button type="button" className="ghost small-button" aria-expanded={tool === 'new'} onClick={() => openTool('new')}><Icon name="plus" size={15} />{t('Новый студент', 'Nouvel étudiant', 'طالب جديد')}</button>
       </div>
-      <div className="card enter">
-        <h2 className="card-title"><span className="chip-icon"><Icon name="plus" size={16} /></span> {uiText("Новая учётная запись")}</h2>
-        <form className="inline-form" onSubmit={create} autoComplete="off">
-          <input placeholder={uiText("Имя")} aria-label={uiText("Имя")} required value={name} onChange={e => setName(e.target.value)} />
-          <input placeholder={uiText("Логин")} aria-label={uiText("Логин")} required value={login} onChange={e => setLogin(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
-          <input placeholder={uiText("Пароль")} aria-label={uiText("Пароль")} required value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
-          <input placeholder={uiText("Группа")} title={uiText("Группа — необязательно")} aria-label={uiText("Группа, необязательно")} list="known-groups" maxLength={60} value={group} onChange={e => setGroup(e.target.value)} autoComplete="off" />
-          <GroupOptions id="known-groups" groups={groupNames} />
-          <button className="primary" disabled={creating}>{creating ? <><Spinner /> {uiText("Создаём…")}</> : uiText("Создать")}</button>
-        </form>
-      </div>
-      {students && <ScheduleEditor request={request} groups={groupNames} slots={schedule.slots} onChange={schedule.setSlots} />}
-      {students && <div className="group-bar enter">
-        <GroupFilter total={students.length} groups={counts.groups} ungrouped={counts.ungrouped} value={groupFilter} onChange={chooseGroup} />
-        {groupsOf(groupFilter).length === 1 && <RenameGroup group={groupFilter} groups={groupNames} request={request} onRenamed={to => { chooseGroup(to ?? ''); load() }} />}
-      </div>}
-      <div className="student-list enter">{!students || !visible ? <p className="muted list-note">{uiText("Загружаем…")}</p> : visible.length
-        ? visible.map((s, i) => <button key={s.id} className={selected?.id === s.id ? 'student selected' : 'student'} aria-pressed={selected?.id === s.id} onClick={() => setSelected(s)} style={{ animationDelay: `${i * 30}ms` }}>
-          <span className="avatar" aria-hidden="true">{initials(s.displayName)}</span>
-          <span className="student-meta"><b>{s.displayName}</b><small>{s.login}{s.group && <span className="group-tag">{s.group}</span>}</small>
-            {s.activeLessons?.map(l => <ActiveLessonBadge key={l.language} lesson={l} />)}</span>
-          {(!!s.hardModeOn || !s.hardModeAllowed) && <i className={`pill hard ${s.hardModeOn ? 'on' : 'forbidden'}`} title={s.hardModeOn ? uiText("Hard mode включён") : tr(currentLocale(), "Hard mode запрещён преподавателем", "Mode difficile interdit par l’enseignant", "الأستاذ قفل الوضع الصعب")}><Icon name="flame" size={12} /> HARD</i>}
-          <i className={s.llmEnabled ? 'pill on' : 'pill'}>LLM</i>
-        </button>)
-        : <p className="muted list-note">{students.length ? uiText("В этой группе студентов нет.") : uiText("Студентов пока нет. Создай первую учётную запись выше.")}</p>}</div>
+    </header>
+    {tool === 'new' && <div className="card desk-tool enter">
+      <h2 className="card-title">{uiText("Новая учётная запись")}</h2>
+      <form className="inline-form" onSubmit={create} autoComplete="off">
+        <input placeholder={uiText("Имя")} aria-label={uiText("Имя")} required autoFocus value={name} onChange={e => setName(e.target.value)} />
+        <input placeholder={uiText("Логин")} aria-label={uiText("Логин")} required value={login} onChange={e => setLogin(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+        <input placeholder={uiText("Пароль")} aria-label={uiText("Пароль")} required value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
+        <input placeholder={uiText("Группа")} title={uiText("Группа — необязательно")} aria-label={uiText("Группа, необязательно")} list="known-groups" maxLength={60} value={group} onChange={e => setGroup(e.target.value)} autoComplete="off" />
+        <GroupOptions id="known-groups" groups={groupNames} />
+        <button className="primary" disabled={creating}>{creating ? <><Spinner /> {uiText("Создаём…")}</> : uiText("Создать")}</button>
+      </form>
+    </div>}
+    {tool === 'groups' && students && <div className="desk-tool enter">
+      <div className="card"><h2 className="card-title">{t('Группы', 'Groupes', 'المجموعات')}</h2>
+        {counts.groups.length ? <ul className="desk-groups">{counts.groups.map(g => <li key={g.name}><b>{g.name}</b><span className="muted small">{g.count} {t(plural(g.count, 'студент', 'студента', 'студентов'), 'étudiants', 'طالب')}</span>
+          <RenameGroup group={g.name} groups={groupNames} request={request} onRenamed={to => { if (groupFilter === g.name) setGroupFilter(to ?? ''); load() }} /></li>)}</ul>
+          : <p className="muted small">{t('Групп пока нет: укажи группу при создании студента или в его данных.', 'Pas encore de groupe : indique-le à la création de l’étudiant ou dans ses données.', 'ما في مجموعات لسه: حدد المجموعة عند إنشاء الطالب أو في بياناته.')}</p>}
+        <GroupOptions id="known-groups" groups={groupNames} /></div>
+      <ScheduleEditor request={request} groups={groupNames} slots={schedule.slots} onChange={schedule.setSlots} />
+    </div>}
+    <div className="desk students-desk">
+      <div className="desk-side"><section>
+        <div className="students-tools">
+          <div className="period" role="group" aria-label={t('Кого показать', 'Qui afficher', 'منو نعرض')}>{presences.map(([key, title, count]) =>
+            <button key={key} type="button" className={presence === key ? 'active' : ''} aria-pressed={presence === key} onClick={() => setPresence(key)}>{title} {count}</button>)}</div>
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('Имя или логин студента', 'Nom ou identifiant', 'الاسم أو اسم المستخدم')} aria-label={t('Найти студента', 'Rechercher un étudiant', 'بحث عن طالب')} />
+        </div>
+        {!students || !listed ? <p className="muted">{uiText("Загружаем…")}</p> : listed.length
+          ? <ul className="student-rows">{listed.map(s => <li key={s.id}><button type="button" className={selected?.id === s.id ? 'selected' : ''} aria-pressed={selected?.id === s.id} onClick={() => setSelected(s)}>
+            <span className="student-meta"><b>{s.displayName}</b><small>{[s.login, s.group].filter(Boolean).join(' · ')}</small></span>
+            <span className="student-state">{s.activeLessons?.map(l => <ActiveLessonBadge key={l.language} lesson={l} />)}
+              {(!!s.hardModeOn || !s.hardModeAllowed) && <i className={`pill hard ${s.hardModeOn ? 'on' : 'forbidden'}`} title={s.hardModeOn ? uiText("Hard mode включён") : tr(currentLocale(), "Hard mode запрещён преподавателем", "Mode difficile interdit par l’enseignant", "الأستاذ قفل الوضع الصعب")}><Icon name="flame" size={12} /> HARD</i>}
+              {!s.llmEnabled && <i className="pill">{t('без LLM', 'sans LLM', 'بدون LLM')}</i>}</span>
+          </button></li>)}</ul>
+          : <p className="muted">{!students.length ? t('Студентов пока нет. Создай первую учётную запись.', 'Pas encore d’étudiant. Crée le premier compte.', 'ما في طلاب لسه. أنشئ أول حساب.') : needle || presence !== 'all' ? t('Никого не нашлось.', 'Aucun résultat.', 'ما لقينا زول.') : uiText("В этой группе студентов нет.")}</p>}
+      </section></div>
+      {selected ? <StudentDetail key={selected.id} student={selected} groups={groupNames} request={request} toggle={() => toggle(selected)} onOpenProgress={() => openProgress(selected.id)} onLlmStatus={onLlmStatus} onUpdated={onUpdated} onDeleted={() => { setStudents(xs => xs && xs.filter(x => x.id !== selected.id)); setSelected(null) }} />
+        : <div className="desk-main"><section><p className="muted">{uiText("Выбери студента, чтобы увидеть его уроки, решения и переписку с помощником.")}</p></section></div>}
     </div>
-    {selected ? <StudentDetail key={selected.id} student={selected} groups={groupNames} request={request} toggle={() => toggle(selected)} onOpenProgress={() => openProgress(selected.id)} onLlmStatus={onLlmStatus} onUpdated={onUpdated} onDeleted={() => { setStudents(xs => xs && xs.filter(x => x.id !== selected.id)); setSelected(null) }} />
-      : <aside className="card student-detail placeholder"><span className="empty-icon"><Icon name="user" size={26} /></span><p className="muted">{uiText("Выбери студента, чтобы увидеть его уроки, решения и переписку с помощником.")}</p></aside>}
   </section></>
 }
 
@@ -1747,7 +1765,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
   useEffect(() => {
     let alive = true
     setLessons(null); setDetail(null); setOpenLesson(null); openRef.current = null
-    request(() => api<{ lessons: Lesson[] }>(`/admin/students/${student.id}/lessons`)).then(value => { if (alive && value) setLessons(value.lessons) })
+    request(() => api<{ lessons: Lesson[] }>(`/admin/students/${student.id}/lessons`)).then(value => { if (!alive || !value) return; setLessons(value.lessons); const running = value.lessons.find(l => !l.finishedAt); if (running) open(running) })
     request(() => api<{ llm: LlmStatus; student?: Student; progress: SkillProgress[]; progressByLanguage?: Partial<Record<CourseLanguage, SkillProgress[]>>; retakesByLanguage?: Partial<Record<CourseLanguage, number>>; practiceByLanguage?: PracticeByLanguage }>(`/admin/students/${student.id}`)).then(value => { if (alive && value) { onLlmStatus(value.llm); setProgress(value.progressByLanguage ?? { JAVA: value.progress }); setRetakes(value.retakesByLanguage ?? {}); setPractice(value.practiceByLanguage ?? {}); if (value.student?.hardModeCourses) setHardCourses(value.student.hardModeCourses) } })
     return () => { alive = false }
   }, [student.id, request, onLlmStatus])
@@ -1760,12 +1778,11 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
   }
   const reloadLessons = () => request(() => api<{ lessons: Lesson[] }>(`/admin/students/${student.id}/lessons`)).then(value => { if (value) setLessons(value.lessons) })
   const reloadProgress = () => request(() => api<{ student?: Student; progress: SkillProgress[]; progressByLanguage?: Partial<Record<CourseLanguage, SkillProgress[]>> }>(`/admin/students/${student.id}`)).then(value => { if (value) { setProgress(value.progressByLanguage ?? { JAVA: value.progress }); if (value.student?.hardModeCourses) setHardCourses(value.student.hardModeCourses) } })
-  // Opening a lesson jumps to the latest messages: the end of the conversation is what the teacher usually needs.
+  // The chat opens at its latest messages: the end of the conversation is what the teacher usually needs.
   useEffect(() => {
     const chat = chatRef.current
     if (!detail || !chat) return
     chat.scrollTop = chat.scrollHeight
-    chat.scrollIntoView({ block: 'end', behavior: 'smooth' })
   }, [detail?.lesson.id])
   async function finishLesson(lesson: Lesson) {
     if (!window.confirm(tr(currentLocale(), `Завершить урок ${lesson.number} студента ${student.displayName}? Студент начнёт следующий урок сам.`, `Terminer le cours ${lesson.number} de ${student.displayName} ? L’étudiant commencera lui-même le cours suivant.`, `تنهي الدرس ${lesson.number} للطالب ${student.displayName}؟ الطالب حيبدأ الدرس الجاي بنفسه.`))) return
@@ -1802,16 +1819,11 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
     toast({ tone: 'info', icon: 'refresh', title: uiText("Освоение снято"), text: tr(currentLocale(), `«${skill.title}» начнётся заново в ближайшем уроке`, `« ${skill.title} » recommencera au prochain cours`, `«${skill.title}» حيبدأ من جديد في الدرس الجاي`) })
     reloadProgress()
   }
-  return <aside className="card student-detail enter-side">
-    <div className="detail-head">
-      <span className="avatar big" aria-hidden="true">{initials(student.displayName)}</span>
-      <div><h2 className="title">{student.displayName}</h2><p className="muted small">{student.login}{student.group && <span className="group-tag">{student.group}</span>}</p>
-        {onOpenProgress && <button type="button" className="ghost small-button detail-link" onClick={onOpenProgress}><Icon name="target" size={15} /> {uiText("Прогресс")}</button>}</div>
-      <div className="detail-switches">
-        <label className="switch-label"><span className="muted small">LLM</span><Switch checked={!!student.llmEnabled} onChange={toggle} label={tr(currentLocale(), `LLM для ${student.displayName}`, `LLM pour ${student.displayName}`, `المساعد لـ ${student.displayName}`)} /></label>
-        <label className="switch-label hard" title={tr(currentLocale(), "Hard mode разрешён: студент сам включает алгоритмические задачи, когда пройдёт курс. Выключи, чтобы запретить.", "Mode difficile autorisé : l’étudiant active lui-même les exercices algorithmiques une fois le cours parcouru. Désactive pour l’interdire.", "الوضع الصعب مسموح: الطالب بيشغّل التمارين الخوارزمية بنفسه لما يكمّل الكورس. اقفلو عشان تمنعو.")}><span className="muted small"><Icon name="flame" size={13} /> Hard</span><Switch checked={!!student.hardModeAllowed} onChange={toggleHard} label={tr(currentLocale(), `Hard mode разрешён для ${student.displayName}`, `Mode difficile autorisé pour ${student.displayName}`, `الوضع الصعب مسموح لـ ${student.displayName}`)} /></label>
-      </div>
-    </div>
+  return <div className="desk-main student-detail">
+    <section>
+      <div className="detail-head"><div><h2 className="display small">{student.displayName}</h2><p className="muted">{[student.group, `${tr(currentLocale(), 'логин', 'identifiant', 'اسم الدخول')} ${student.login}`].filter(Boolean).join(' · ')}</p></div>
+        {onOpenProgress && <button type="button" className="ghost small-button " onClick={onOpenProgress}><Icon name="target" size={15} /> {uiText("Прогресс")}</button>}</div>
+      <div className="detail-actions"><EditStudent key={`${student.login}|${student.displayName}|${student.group ?? ''}|${participates(student)}`} student={student} groups={groups} request={request} onUpdated={onUpdated} /><PasswordReset student={student} request={request} /></div>
     {!!student.hardModeAllowed && hardCourses && LANGUAGES.some(language => hardCourses[language]) && <p className="hard-ready muted small">
       Hard mode: {LANGUAGES.filter(language => hardCourses[language]).map(language => {
         const course = hardCourses[language]!
@@ -1819,22 +1831,26 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
       }).join(', ')}</p>}
     {!!student.hardModeOn && <p className="hard-note"><Icon name="flame" size={14} /> {uiText("Студент сейчас в hard mode")}</p>}
     {!participates(student) && <p className="muted small participant-note">{uiText("Не участвует в сессии — не учитывается в статистике прогресса.")}</p>}
-    <div className="detail-actions"><EditStudent key={`${student.login}|${student.displayName}|${student.group ?? ''}|${participates(student)}`} student={student} groups={groups} request={request} onUpdated={onUpdated} /><PasswordReset student={student} request={request} /></div>
-    {progress && <div className="lang-stats">{LANGUAGES.filter(language => progress[language]).map(language => {
-      const level = experience({ skills: progress[language]! })
-      return <div key={language}>
-        <span className="lang-badge"><span className={`lang-dot ${COURSES[language].key}`} aria-hidden="true" />{COURSES[language].title}</span>
-        <span className="mini-stats-cell"><b>{level.level}</b><small>{uiText("уровень")}</small></span>
-        <span className="mini-stats-cell"><b>{level.iterations}</b><small>{uiText("итераций")}</small></span>
-        <span className="mini-stats-cell"><b>{level.mastered}</b><small>{uiText("тем освоено")}</small></span>
-        {!!retakes[language] && <span className="mini-stats-cell" title={uiText("Повторений пройденных тем с хотя бы одной решённой задачей")}><b>{retakes[language]}</b><small>{uiText("повторений тем")}</small></span>}
-        <DiagnosticSummary skills={progress[language]!} />
-        <ClosedTopics skills={progress[language]!} onReopen={reopen} />
-        {!!practice[language]?.length && <PracticeSummary attempts={practice[language]!} student={student} />}
-      </div>
-    })}</div>}
+      {progress && <div className="course-columns">{LANGUAGES.filter(language => progress[language]).map(language => {
+        const skills = progress[language]!, level = experience({ skills })
+        return <div key={language}>
+          <h3 className="lang-badge"><span className={`lang-dot ${COURSES[language].key}`} aria-hidden="true" />{COURSES[language].title}</h3>
+          <dl className="course-facts">
+            <div><dd>{skills.filter(skillClosed).length} {uiText("из")} {skills.length}</dd><dt>{tr(currentLocale(), 'тем закрыто', 'notions terminées', 'مواضيع مقفولة')}</dt></div>
+            <div><dd>{level.level}</dd><dt>{uiText("уровень")}</dt></div>
+            <div><dd>{level.iterations}</dd><dt>{uiText("итераций")}</dt></div>
+            <div><dd>{level.mastered}</dd><dt>{uiText("тем освоено")}</dt></div>
+            {!!retakes[language] && <div title={uiText("Повторений пройденных тем с хотя бы одной решённой задачей")}><dd>{retakes[language]}</dd><dt>{uiText("повторений тем")}</dt></div>}
+          </dl>
+          <DiagnosticSummary skills={skills} />
+          <ClosedTopics skills={skills} onReopen={reopen} />
+          {!!practice[language]?.length && <PracticeSummary attempts={practice[language]!} student={student} />}
+        </div>
+      })}</div>}
+    </section>
+    <section>
     {!lessons ? <p className="muted">{uiText("Загружаем данные…")}</p> : <>
-      <h3 className="section-title">{uiText("Уроки")}</h3>
+      <h2 className="card-title">{uiText("Уроки")}</h2>
       {lessons.length ? <div className="lesson-list">{lessons.map(l => <button key={l.id} className={openLesson === l.id ? 'lesson-item selected' : 'lesson-item'} aria-pressed={openLesson === l.id} onClick={() => open(l)}>
         <b><span className={`lang-dot ${COURSES[l.language ?? 'JAVA'].key}`} title={COURSES[l.language ?? 'JAVA'].title} /> {COURSES[l.language ?? 'JAVA'].title} {uiText("· урок")} {l.number}</b><span className={l.finishedAt ? '' : 'live'}>{l.finishedAt ? finishedLabel(l) : tr(currentLocale(), `идёт · начат ${fmt(l.startedAt)}`, `en cours · commencé ${fmt(l.startedAt)}`, `جاري · بدأ ${fmt(l.startedAt)}`)}</span>
       </button>)}</div> : <p className="muted">{uiText("Уроков пока нет.")}</p>}
@@ -1852,8 +1868,14 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
         {detail.chat.length ? <div className="messages static" ref={chatRef}>{detail.chat.map(m => <div key={m.id} className={`message ${m.role === 'STUDENT' ? 'student' : 'assistant'}`}><Markdown>{m.content}</Markdown><small>{m.role === 'STUDENT' ? uiText("Студент") : uiText("Помощник")} · {fmt(m.createdAt)}</small></div>)}</div> : <p className="muted">{uiText("Переписки не было.")}</p>}
       </div>}
     </>}
-    <DeleteAccount student={student} request={request} onDeleted={onDeleted} />
-  </aside>
+    </section>
+    <section className="student-access">
+      <h2 className="card-title">{tr(currentLocale(), 'Доступ', 'Accès', 'الصلاحيات')}</h2>
+        <label className="switch-label"><span>{tr(currentLocale(), 'Помощник (LLM)', 'Assistant (LLM)', 'المساعد (LLM)')}</span><Switch checked={!!student.llmEnabled} onChange={toggle} label={tr(currentLocale(), `LLM для ${student.displayName}`, `LLM pour ${student.displayName}`, `المساعد لـ ${student.displayName}`)} /></label>
+        <label className="switch-label hard" title={tr(currentLocale(), "Hard mode разрешён: студент сам включает алгоритмические задачи, когда пройдёт курс. Выключи, чтобы запретить.", "Mode difficile autorisé : l’étudiant active lui-même les exercices algorithmiques une fois le cours parcouru. Désactive pour l’interdire.", "الوضع الصعب مسموح: الطالب بيشغّل التمارين الخوارزمية بنفسه لما يكمّل الكورس. اقفلو عشان تمنعو.")}><span className="muted small"><Icon name="flame" size={13} /> Hard</span><Switch checked={!!student.hardModeAllowed} onChange={toggleHard} label={tr(currentLocale(), `Hard mode разрешён для ${student.displayName}`, `Mode difficile autorisé pour ${student.displayName}`, `الوضع الصعب مسموح لـ ${student.displayName}`)} /></label>
+      <DeleteAccount student={student} request={request} onDeleted={onDeleted} />
+    </section>
+  </div>
 }
 
 /** Comparable form of a server time: SQLite "2026-12-08 12:00:00" and ISO "2026-12-08T12:00:00Z". */

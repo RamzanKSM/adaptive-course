@@ -285,3 +285,11 @@ The owner's idea: the group shares one editor and passes the right to write down
   language (`java-zach44-*`, `py-zach52-*`), 2 practice tasks each. The teacher picks the attestation from a list
   (26.10, 16.11, 01.12, 14.12, «Зачёт — все темы») instead of a plan date; students pick the same variants in the
   practice dialog. The 16.11 variant date is an assumption (the commit date of that pool).
+- 2026-12-22 new interface (owner: «начать реализацию нового интерфейса», after four rounds of a mockup). Agreed: colours
+  Java orange, Python blue, teacher dark, hard red; gamification stays; the first lesson of a topic opens with the full
+  lecture, later it is in the right-hand panel; no lesson numbers or repetition routes for the student; «Должно получиться»
+  stands above the editor; the interface language lives in the profile and the board follows the answering student's
+  language. Board test: large statement, one small timer for the whole test, «Завершить тест» only on the last item, the
+  console can be hidden. Teacher's «К доске»: the call, a running test, its report, the journal and the board PC are
+  separate screens; the LLM comment is regenerated on the teacher's wish and inserted by a button. «Студенты»: the list with
+  who is in a lesson on the left, the open card on the right; new account, groups and schedule open by buttons.

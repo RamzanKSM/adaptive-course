@@ -50,7 +50,7 @@ export function useSchedule(request: Request) {
 }
 
 /** The one group choice above the teacher's tabs: everyone, a group, or the groups of a class of the schedule. */
-export function GroupPicker({ groups, slots, current }: { groups: string[] | null; slots: ScheduleSlot[] | null; current: ScheduleSlot | null }) {
+export function GroupPicker({ groups, ungrouped, slots, current }: { groups: string[] | null; ungrouped?: boolean; slots: ScheduleSlot[] | null; current: ScheduleSlot | null }) {
   const [value, setValue] = useGroupFilter(groups)
   const locale = currentLocale()
   if (!groups?.length) return null
@@ -61,7 +61,7 @@ export function GroupPicker({ groups, slots, current }: { groups: string[] | nul
       <select value={value} onChange={e => setValue(e.target.value)}>
         <option value="">{tr(locale, 'Все группы', 'Tous les groupes', 'كل المجموعات')}</option>
         {groups.map(g => <option key={g} value={g}>{g}</option>)}
-        {value === NO_GROUP && <option value={NO_GROUP}>{tr(locale, 'Без группы', 'Sans groupe', 'بدون مجموعة')}</option>}
+        {(ungrouped || value === NO_GROUP) && <option value={NO_GROUP}>{tr(locale, 'Без группы', 'Sans groupe', 'بدون مجموعة')}</option>}
         {combined.length > 0 && <optgroup label={tr(locale, 'Вся группа', 'Groupe entier', 'المجموعة كلها')}>{combined.map(v => <option key={v} value={v}>{groupTitle(v)}</option>)}</optgroup>}
       </select>
     </label>

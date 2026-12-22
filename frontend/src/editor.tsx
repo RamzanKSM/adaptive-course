@@ -27,5 +27,7 @@ export const Markdown = memo(function Markdown({ children, inline = false }: { c
   const content = <ReactMarkdown
     components={inline ? inlineComponents : blockComponents}
   >{children}</ReactMarkdown>
-  return inline ? <span className="markdown inline-markdown">{content}</span> : <div className="markdown">{content}</div>
+  // A text with no translation yet stays Russian on an Arabic page: it keeps its own direction.
+  const dir = /[\u0600-\u06FF]/.test(children) ? 'rtl' : /[а-яё]/i.test(children) ? 'ltr' : undefined
+  return inline ? <span className="markdown inline-markdown" dir={dir}>{content}</span> : <div className="markdown" dir={dir}>{content}</div>
 })

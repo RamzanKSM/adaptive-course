@@ -81,7 +81,7 @@ export function LecturePage({ title, content, tasks, again, onContinue }: { titl
     </nav>}
     <article ref={article} className="lecture-text" aria-label={title}>
       {intro && <Markdown>{intro}</Markdown>}
-      {sections.map((s, i) => <section key={i} id={`${id}-${i}`} data-section={i}><h2>{s.title}</h2><Markdown>{s.body}</Markdown></section>)}
+      {sections.map((s, i) => <section key={i} id={`${id}-${i}`} data-section={i}><h2 dir="auto">{s.title}</h2><Markdown>{s.body}</Markdown></section>)}
       <div className="lecture-next">
         <p><b>{again ? tr(currentLocale(), 'Вернёмся к задаче?', 'On revient à l’exercice ?', 'نرجع للتمرين؟') : tr(currentLocale(), 'Лекция прочитана?', 'Leçon terminée ?', 'قريت المحاضرة؟')}</b>
           <span className="muted">{again ? tr(currentLocale(), 'Твой код на месте.', 'Ton code est toujours là.', 'كودك في مكانه.') : tr(currentLocale(), 'Её всегда можно открыть справа во время задач.', 'Tu pourras la rouvrir à droite pendant les exercices.', 'ممكن تفتحها على الجنب أي وقت أثناء التمارين.')}</span></p>
