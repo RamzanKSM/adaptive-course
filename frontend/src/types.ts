@@ -180,8 +180,11 @@ export type BoardStudentItem = { replacedRevision?: number; translationStatus?: 
 /** Only the chosen kinds: code/fix — the program text, parsons — ids of the placed lines in the student's order. */
 export interface BoardAnswers { [key: string]: string | string[] | null | undefined; code?: string | null; fix?: string | null; parsons?: string[] | null }
 /** The student's view: never the checks, scores, grades or the assessment. now — the server clock. */
+/** An attestation's «контрольная точка»: the first step of the task by `at`; status null — pending; message — the last run's check of the step. */
+export interface BoardCheckpoint { at: string; status: 'PASSED' | 'FAILED' | 'UNAVAILABLE' | null; minutes: number; message?: string | null }
 export interface BoardStudentTest {
   id: Id; status: BoardStatus; startedAt: string; endsAt: string; pausedAt?: string | null; now: string; durationSeconds?: number | null
+  checkpoint?: BoardCheckpoint | null
   items: BoardStudentItem[]; answers: BoardAnswers
   contentLocale?: string
   /** The test runs in another browser (the board PC): only id, status, startedAt, endsAt and now come with it. */
@@ -193,7 +196,8 @@ export interface BoardStudentTest {
   format?: BoardFormat; bankTask?: boolean
 }
 /** GET /board/current: the student's active call or their running test. canStart false — the test starts only at the board station. */
-export interface BoardCurrent { call: { id: Id; calledAt: string; expiresAt: string; kinds?: BoardItemKind[] | null; durationSeconds?: number | null; canStart?: boolean; format?: BoardFormat } | null; test: BoardStudentTest | null }
+/** checkpointFailedTestId — the student's attestation the checkpoint ended a moment ago. */
+export interface BoardCurrent { checkpointFailedTestId?: Id | null; call: { id: Id; calledAt: string; expiresAt: string; kinds?: BoardItemKind[] | null; durationSeconds?: number | null; canStart?: boolean; format?: BoardFormat } | null; test: BoardStudentTest | null }
 /** A call shown on the board station. */
 export interface StationCall {
   id: Id; displayName: string; group: string | null; language: CourseLanguage; kinds?: BoardItemKind[] | null; durationSeconds?: number | null
@@ -242,6 +246,8 @@ export interface BoardTestSummary {
   stationId?: Id | null; stationName?: string | null
   bankTask?: boolean
   format?: BoardFormat
+  /** Attestations: the checkpoint and the last change of the code (the teacher's «не продвигается»). */
+  checkpoint?: BoardCheckpoint | null; progressAt?: string | null
 }
 export interface BoardMember { userId: Id; login: string; displayName: string; present: boolean; lastTestAt: string | null; tests: number; lastGrade: BoardGrade | null
   /** Session members only (as in «Прогресс»): lag = plan for today − closed; farthest — the title of the farthest closed topic. */

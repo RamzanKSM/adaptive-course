@@ -103,6 +103,7 @@ class BoardTests implements DisposableBean {
     private final Set<String> processing = ConcurrentHashMap.newKeySet();
     private final Random random = new SecureRandom();
     private volatile java.util.concurrent.Executor executor = background;
+    private final AttestationCheckpoint checkpoint;
 
     BoardTests(JdbcTemplate db, Clock clock, ObjectMapper json, PistonCodeRunner runner, TaskVerifier verifier, LearningContentGenerator generator,
                ProgressAnalytics analytics, PairWork pairs) {
@@ -115,6 +116,7 @@ class BoardTests implements DisposableBean {
         this.translations = new ContentTranslations(db, generator instanceof LlmTutor tutor ? tutor : null);
         this.analytics = analytics;
         this.pairs = pairs;
+        this.checkpoint = new AttestationCheckpoint(db, runner);
     }
 
     // ---------------------------------------------------------------- rules
@@ -530,6 +532,14 @@ class BoardTests implements DisposableBean {
                 log.info("Board test {} finished by the server: its time is over", id);
                 executor.execute(() -> check(id));
             }
+        for (long id : db.queryForList("select id from board_tests where status='STARTED' and paused_at is null and checkpoint_status is null and checkpoint_at<?", Long.class, iso(now)))
+            if (processing.add("checkpoint:" + id)) executor.execute(() -> {
+                try {
+                    checkpointDue(id);
+                } finally {
+                    processing.remove("checkpoint:" + id);
+                }
+            });
         for (long id : db.queryForList("select id from board_tests where status='FINISHED' and results_json is null", Long.class))
             if (!processing.contains("check:" + id)) executor.execute(() -> check(id));
         for (long id : db.queryForList("select id from board_tests where status='FINISHED' and results_json is not null and json_extract(assessment_json,'$.status')='PENDING'", Long.class))
@@ -550,6 +560,35 @@ class BoardTests implements DisposableBean {
         return db.update("update board_tests set status='FINISHED',finished_at=?,answers_json=" + set.sql() + ",assessment_json=? where id=? and status='STARTED'"
                 + (expectedRevision != null ? " and paused_at is null and items_revision=?" : ""), params.toArray()) > 0;
     }
+    /**
+     * The checkpoint's deadline came (AttestationCheckpoint): the last autosaved code is checked; the first step done —
+     * PASSED; not done and the code unchanged during the check — FAILED and the attestation finishes (checked as usual);
+     * changed meanwhile — checked again. Piston down — UNAVAILABLE, the attestation goes on.
+     */
+    void checkpointDue(long id) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            var t = load(id);
+            if (!"STARTED".equals(t.get("status")) || t.get("paused_at") != null || t.get("checkpoint_status") != null || t.get("checkpoint_at") == null) return;
+            var item = items(t).stream().findFirst().orElse(null);
+            if (item == null || !(item.get("taskId") instanceof Number task)) return;
+            var result = checkpoint.check(Language.of(t.get("language")), task.longValue(), answers(t).get(itemKey(item)) instanceof String code ? code : null);
+            if (!AttestationCheckpoint.FAILED.equals(result.status())) {
+                if (db.update("update board_tests set checkpoint_status=? where id=? and status='STARTED' and checkpoint_status is null and checkpoint_at is ?", result.status(), id, t.get("checkpoint_at")) > 0)
+                    log.info("Board test {}: checkpoint {}", id, result.status());
+                return;
+            }
+            Instant now = now();
+            if (db.update("update board_tests set checkpoint_status='FAILED' where id=? and status='STARTED' and paused_at is null and checkpoint_status is null and checkpoint_at is ? and answers_json is ? and items_revision=?",
+                          id, t.get("checkpoint_at"), t.get("answers_json"), revision(t)) > 0) {
+                if (claim(id, Map.of(), now, null)) {
+                    log.info("Board test {} finished by the server: the first step was not done by the checkpoint", id);
+                    check(id);
+                }
+                return;
+            }
+        }
+    }
+
     private boolean claimExpired(long id, Instant now) {
         return db.update("update board_tests set status='FINISHED',finished_at=?,assessment_json=? where id=? and status='STARTED' and paused_at is null and ends_at<?",
                 iso(now), write(Map.of("status", "PENDING")), id, iso(now.minus(GRACE))) > 0;
@@ -595,7 +634,12 @@ class BoardTests implements DisposableBean {
         var c = calls.isEmpty() ? null : calls.getFirst();
         var call = c == null ? null : obj("id", c.get("id"), "calledAt", c.get("called_at"), "expiresAt", c.get("call_expires_at"), "kinds", kinds(c), "durationSeconds", duration(c),
                                           "canStart", attestation(c) || studentStart(), "format", format(c));
-        return obj("call", call, "test", running.isEmpty() ? null : studentView(load(running.getFirst()), device));
+        // The attestation the checkpoint ended a moment ago: the student's screen says why it is over.
+        var stopped = db.queryForList("select id from board_tests where user_id=? and format=? and status='FINISHED' and checkpoint_status='FAILED' and finished_at>=? order by id desc limit 1",
+                                      Long.class, user, FORMAT_ATTESTATION, iso(now().minus(ACTIVE_RECENT)));
+        var view = obj("call", call, "test", running.isEmpty() ? null : studentView(load(running.getFirst()), device));
+        if (!stopped.isEmpty()) view.put("checkpointFailedTestId", stopped.getFirst());
+        return view;
     }
 
     /**
@@ -636,10 +680,13 @@ class BoardTests implements DisposableBean {
             String pace = paceStatus(user, lang, now);
             var answers = new LinkedHashMap<String, Object>();
             for (var item : items) answers.put((String) item.get("kind"), initialAnswer(item));
-            Instant startedAt = now();
-            var params = new ArrayList<Object>(Arrays.asList(iso(startedAt), iso(startedAt.plusSeconds(duration(t))), write(items), write(answers), pace, deviceHash(device), station, station, id, iso(now), t.get("kinds"), t.get("source"), t.get("duration_seconds")));
+            Instant startedAt = now(), endsAt = startedAt.plusSeconds(duration(t));
+            Instant deadline = attestation(t) ? checkpoint.deadline(items.getFirst().get("taskId"), startedAt, endsAt) : null;
+            var params = new ArrayList<Object>(Arrays.asList(iso(startedAt), iso(endsAt), write(items), write(answers), pace, deviceHash(device), station, station, iso(startedAt), deadline == null ? null : iso(deadline),
+                                                             id, iso(now), t.get("kinds"), t.get("source"), t.get("duration_seconds")));
             if (station != null) params.add(station);
-            int started = db.update("update board_tests set status='STARTED',started_at=?,ends_at=?,items_json=?,answers_json=?,runs_json='[]',pace_status=?,device=?,station_id=?,station_name=(select name from board_stations where id=?) "
+            int started = db.update("update board_tests set status='STARTED',started_at=?,ends_at=?,items_json=?,answers_json=?,runs_json='[]',pace_status=?,device=?,station_id=?,station_name=(select name from board_stations where id=?),"
+                                            + "progress_at=?,checkpoint_at=?,checkpoint_status=null "
                                             + "where id=? and status='CALLED' and call_expires_at>=? and kinds is ? and source is ? and duration_seconds is ?"
                                             + (station == null ? "" : " and not exists(select 1 from board_tests x where x.station_id=? and x.status='STARTED')"), params.toArray());
             var after = load(id);
@@ -808,8 +855,11 @@ class BoardTests implements DisposableBean {
             throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
         var set = answersUpdate(submitted(body, items(t)));
         var params = new ArrayList<Object>(set.params());
+        params.addAll(set.params());
+        params.add(iso(now));
         params.add(id);
-        if (db.update("update board_tests set answers_json=" + set.sql() + " where id=? and status='STARTED'", params.toArray()) == 0)
+        // progress_at: the last change of the answers, for the teacher's «не продвигается» (AttestationCheckpoint.STALL).
+        if (db.update("update board_tests set answers_json=" + set.sql() + ",progress_at=case when answers_json is not " + set.sql() + " then ? else progress_at end where id=? and status='STARTED'", params.toArray()) == 0)
             throw over();
         return obj("savedAt", iso(now));
     }
@@ -846,17 +896,33 @@ class BoardTests implements DisposableBean {
         Object taskId = selectedItem.get("taskId");
         int replacedRevision = selectedItem.get("replacedRevision") instanceof Number n ? n.intValue() : -1;
         if (!stale)
-            db.update("update board_tests set answers_json=json_set(coalesce(answers_json,'{}'),'$." + key + "',?) "
-                    + "where id=? and status='STARTED' and paused_at is null" + sameItem, code, id, key, taskId, replacedRevision);
+            db.update("update board_tests set answers_json=json_set(coalesce(answers_json,'{}'),'$." + key + "',?),"
+                    + "progress_at=case when json_extract(answers_json,'$." + key + "') is not ? then ? else progress_at end "
+                    + "where id=? and status='STARTED' and paused_at is null" + sameItem, code, code, iso(now), id, key, taskId, replacedRevision);
         Language lang = Language.of(t.get("language"));
         long started = System.nanoTime();
+        // The attestation's checkpoint while pending: the first step of this code, alongside the console run.
+        boolean pending = !stale && attestation(t) && t.get("checkpoint_at") != null && t.get("checkpoint_status") == null && taskId instanceof Number;
+        var step = pending ? CompletableFuture.supplyAsync(() -> checkpoint.check(lang, ((Number) taskId).longValue(), code), background) : null;
         var console = runner.console(lang, code, stdin);
         log.info("Board test {} console run ({}, {}): {} in {} ms", id, lang, kind, console.status(), (System.nanoTime() - started) / 1_000_000);
         if (stale) log.info("Board test {}: a run of the replaced {} item, not saved as the answer", id, kind);
         else
             db.update("update board_tests set runs_json=json_insert(coalesce(runs_json,'[]'),'$[#]',json(?)) where id=? and status='STARTED'" + sameItem,
                       write(obj("at", iso(now), "item", key, "code", code, "console", console.view())), id, key, taskId, replacedRevision);
-        return obj("console", console.view());
+        if (step == null) return obj("console", console.view());
+        AttestationCheckpoint.Result result;
+        try {
+            result = step.join();
+        } catch (RuntimeException e) {
+            log.warn("Board test {}: the first step could not be checked: {}", id, e.toString());
+            result = new AttestationCheckpoint.Result(AttestationCheckpoint.UNAVAILABLE, null);
+        }
+        if (result.passed() && db.update("update board_tests set checkpoint_status='PASSED' where id=? and status='STARTED' and checkpoint_status is null" + sameItem, id, key, taskId, replacedRevision) > 0)
+            log.info("Board test {}: checkpoint passed", id);
+        var view = AttestationCheckpoint.view(load(id));
+        if (view != null && !result.passed()) view.put("message", result.message());
+        return obj("console", console.view(), "checkpoint", view);
     }
 
     /**
@@ -986,9 +1052,11 @@ class BoardTests implements DisposableBean {
             items.add(view);
             shown.put(key, answers.get(key));
         }
-        return obj("id", t.get("id"), "status", t.get("status"), "startedAt", t.get("started_at"), "endsAt", t.get("ends_at"), "pausedAt", t.get("paused_at"), "now", iso(now()), "durationSeconds", duration(t),
+        var view = obj("id", t.get("id"), "status", t.get("status"), "startedAt", t.get("started_at"), "endsAt", t.get("ends_at"), "pausedAt", t.get("paused_at"), "now", iso(now()), "durationSeconds", duration(t),
                    "items", items, "answers", shown, "revision", revision(t), "format", format(t),
                    "contentLocale", ContentTranslations.locale(org.springframework.context.i18n.LocaleContextHolder.getLocale()));
+        if (attestation(t)) view.put("checkpoint", AttestationCheckpoint.view(t));
+        return view;
     }
 
     /**
@@ -1867,9 +1935,16 @@ class BoardTests implements DisposableBean {
             var params = new ArrayList<Object>();
             params.add(write(items));
             params.addAll(set.params());
+            // An attestation's new task: a new checkpoint from now (AttestationCheckpoint), its time counted like the end's.
+            Instant base = t.get("paused_at") == null ? now : instant(t.get("paused_at"));
+            Instant deadline = attestation(t) ? checkpoint.deadline(fresh.get("taskId"), base, instant(t.get("ends_at"))) : null;
+            params.add(attestation(t) ? 1 : 0);
+            params.add(deadline == null ? null : iso(deadline));
+            params.add(attestation(t) ? 1 : 0);
             params.add(id);
             params.add(revision(t));
-            if (db.update("update board_tests set items_json=?,answers_json=" + set.sql() + ",items_revision=items_revision+1 where id=? and status='STARTED' and items_revision=?", params.toArray()) > 0) {
+            if (db.update("update board_tests set items_json=?,answers_json=" + set.sql() + ",items_revision=items_revision+1,"
+                                  + "checkpoint_at=case when ? then ? else checkpoint_at end,checkpoint_status=case when ? then null else checkpoint_status end where id=? and status='STARTED' and items_revision=?", params.toArray()) > 0) {
                 log.info("Board test {}: the {} item replaced, task {} → {}", id, kind, old.get("taskId"), fresh.get("taskId"));
                 return adminView(load(id));
             }
@@ -1931,8 +2006,11 @@ class BoardTests implements DisposableBean {
                         iso(now), id, t.get("ends_at")) > 0) break;
             } else if (!pause && t.get("paused_at") != null) {
                 Instant paused = instant(t.get("paused_at"));
-                if (db.update("update board_tests set ends_at=?,paused_at=null where id=? and status='STARTED' and paused_at=? and ends_at is ?",
-                        iso(instant(t.get("ends_at")).plus(Duration.between(paused, later(paused, now)))), id, t.get("paused_at"), t.get("ends_at")) > 0) break;
+                Duration pausedFor = Duration.between(paused, later(paused, now));
+                // The checkpoint's deadline moves with the end (a pending one only).
+                Object deadline = t.get("checkpoint_at") == null || t.get("checkpoint_status") != null ? t.get("checkpoint_at") : iso(instant(t.get("checkpoint_at")).plus(pausedFor));
+                if (db.update("update board_tests set ends_at=?,checkpoint_at=?,paused_at=null where id=? and status='STARTED' and paused_at=? and ends_at is ?",
+                        iso(instant(t.get("ends_at")).plus(pausedFor)), deadline, id, t.get("paused_at"), t.get("ends_at")) > 0) break;
             } else break;
         }
         return adminView(load(id));
@@ -2056,6 +2134,10 @@ class BoardTests implements DisposableBean {
                    "suggestedGrade", t.get("suggested_grade"), "finalGrade", t.get("final_grade"), "assessmentStatus", assessment, "kinds", kinds(t), "durationSeconds", duration(t), "source", source(t),
                    "stationId", t.get("station_id"), "stationName", t.get("station_name"), "format", format(t));
         if (selection(t) != null && selection(t).containsKey("taskId")) view.put("bankTask", true);
+        if (attestation(t)) {
+            view.put("checkpoint", AttestationCheckpoint.view(t));
+            view.put("progressAt", t.get("progress_at"));
+        }
         return view;
     }
 

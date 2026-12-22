@@ -221,11 +221,13 @@ function Shell() {
   const [board, setBoard] = useBoardCurrent(isStudent && !boardDone)
   const boardTest = useRef<Id | null>(null)
   const boardFormat = useRef<BoardFormat>('TEST')
+  /** The test that disappeared from the polls: «Работа сдана» says so when the attestation's checkpoint ended it. */
+  const boardEnded = useRef<Id | null>(null)
   useEffect(() => {
     // Only the test this browser runs ends in «Тест сдан» and the sign-out; another session simply goes back.
     if (board?.test && !board.test.elsewhere) { boardTest.current = board.test.id; boardFormat.current = board.test.format ?? 'TEST' }
     // The running test disappeared (the teacher finished or removed it, the server closed it): it is over for this screen too.
-    else if (board && boardTest.current !== null) { boardTest.current = null; setBoardDone(boardFormat.current) }
+    else if (board && boardTest.current !== null) { boardEnded.current = boardTest.current; boardTest.current = null; setBoardDone(boardFormat.current) }
   }, [board])
   const boardFinished = useCallback(() => { boardTest.current = null; setBoardDone(boardFormat.current) }, [])
   // After a test taken from the student's own account on the classroom PC: signed out, the lessons stay open (they may be on the student's PC).
@@ -241,7 +243,7 @@ function Shell() {
   if (!me) return station && !stationLogin ? <StationScreen onTeacherLogin={openStationLogin} onGone={leaveStation} />
     : <Login onLogin={login} onError={setError} error={error} onBack={station ? () => { setError(''); setStationLogin(false) } : undefined} />
   const reloginForm = expired && <Relogin user={me} onLogin={relogin} onLogout={logout} />
-  if (isStudent && boardDone === 'ATTESTATION') return <>{reloginForm}<AttestationDone onBack={attestationBack} /></>
+  if (isStudent && boardDone === 'ATTESTATION') return <>{reloginForm}<AttestationDone onBack={attestationBack} checkpointFailed={board?.checkpointFailedTestId != null && board.checkpointFailedTestId === boardEnded.current} /></>
   if (isStudent && boardDone) return <>{reloginForm}<BoardDone onLogout={boardLogout} /></>
   if (isStudent && board?.test?.elsewhere) return <>{reloginForm}<BoardElsewhere test={board.test} name={me.displayName} /></>
   if (isStudent && board?.test) return <>{reloginForm}<BoardTestScreen key={board.test.id} test={board.test} name={me.displayName} onFinished={boardFinished} /></>

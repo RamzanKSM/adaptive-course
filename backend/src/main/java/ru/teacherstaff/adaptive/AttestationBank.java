@@ -117,6 +117,8 @@ class AttestationBank implements ApplicationRunner {
                 db.update("delete from task_target_skills where task_id=?", id);
                 db.update("delete from task_cases where task_id=?", id);
             }
+            // The check of the task's first step for the attestation's «контрольная точка» (AttestationCheckpoint); null without one.
+            db.update("update tasks set first_step_source=? where id=?", t.path("firstStep").path("testSource").asText(null), id);
             db.update("insert into task_target_skills(task_id,skill_code) values(?,?)", id, skill);
             for (JsonNode c : t.path("cases"))
                 db.update("insert into task_cases(task_id,ordinal,input,expected,is_public) values(?,?,?,?,?)", id, c.path("ordinal").asInt(), c.path("input").asText(), c.path("expected").asText(), c.path("public").asBoolean() ? 1 : 0);

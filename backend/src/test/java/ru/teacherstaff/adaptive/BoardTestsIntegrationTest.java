@@ -1561,6 +1561,86 @@ class BoardTestsIntegrationTest {
     assertEquals(0, count("select active from tasks where external_key='attest:ab-one'"), "left the bank: deactivated, its tests stay readable");
   }
 
+  @Test void anAttestationEndsWhenTheFirstStepIsNotDoneByTheCheckpoint() throws Exception {
+    String admin = login("admin", "admin-pass");
+    db.update("update tasks set active=0 where mode='ATTESTATION'");
+    // The first step's check passes code with «STEP1» in it.
+    when(runner.run(any(Language.class), anyString(), eq("FIRST_STEP"))).thenAnswer(call -> ((String) call.getArgument(1)).contains("STEP1")
+        ? new PistonCodeRunner.Run(true, "ok", PistonCodeRunner.Outcome.PASSED)
+        : new PistonCodeRunner.Run(false, "Нет класса Order", PistonCodeRunner.Outcome.CHECK_FAILED));
+    String topic = skill("BT_CP", 99);
+    for (int i = 1; i <= 3; i++) db.update("update tasks set first_step_source='FIRST_STEP' where id=?", attestationTask(topic, "attest:cp-" + i, "ref"));
+    String tokenA = createStudent("cp-a", "Алан", "CP-1"), tokenB = createStudent("cp-b", "Бэла", "CP-1"), tokenC = createStudent("cp-c", "Вика", "CP-1");
+    long a = studentId("cp-a"), b = studentId("cp-b"), c = studentId("cp-c");
+    long idA = read(tokenA, post("/api/board/tests/{id}/start", callAttestation(admin, a, null).path("id").asLong())).path("id").asLong();
+    long idB = read(tokenB, post("/api/board/tests/{id}/start", callAttestation(admin, b, null).path("id").asLong())).path("id").asLong();
+    long idC = read(tokenC, post("/api/board/tests/{id}/start", callAttestation(admin, c, null).path("id").asLong())).path("id").asLong();
+    var viewA = read(tokenA, get("/api/board/current")).path("test");
+    assertEquals(START.plus(Duration.ofMinutes(10)).toString(), viewA.path("checkpoint").path("at").asText());
+    assertTrue(viewA.path("checkpoint").path("status").isNull());
+    // A run checks the first step while the checkpoint is pending: not done — the check's message; done — PASSED.
+    now = START.plus(Duration.ofMinutes(2));
+    var runA = read(tokenA, post("/api/board/tests/{id}/run", idA).contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"code\",\"code\":\"nothing yet\"}"));
+    assertEquals("Нет класса Order", runA.path("checkpoint").path("message").asText()); assertTrue(runA.path("checkpoint").path("status").isNull());
+    var runB = read(tokenB, post("/api/board/tests/{id}/run", idB).contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"code\",\"code\":\"class STEP1\"}"));
+    assertEquals("PASSED", runB.path("checkpoint").path("status").asText());
+    // The teacher sees when the code last changed: an autosave of the same code is not progress.
+    now = START.plus(Duration.ofMinutes(3));
+    read(tokenC, put("/api/board/tests/{id}/answers", idC).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"draft\"}"));
+    now = START.plus(Duration.ofMinutes(4));
+    read(tokenC, put("/api/board/tests/{id}/answers", idC).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"draft\"}"));
+    assertEquals(START.plus(Duration.ofMinutes(3)).toString(), summaryOf(admin, "CP-1", idC).path("progressAt").asText());
+    assertEquals(START.plus(Duration.ofMinutes(2)).toString(), summaryOf(admin, "CP-1", idA).path("progressAt").asText());
+    // A pause moves a pending deadline with the end.
+    read(admin, post("/api/admin/board/tests/{id}/pause", idC));
+    now = START.plus(Duration.ofMinutes(5));
+    read(admin, post("/api/admin/board/tests/{id}/resume", idC));
+    assertEquals(START.plus(Duration.ofMinutes(11)).toString(), summaryOf(admin, "CP-1", idC).path("checkpoint").path("at").asText());
+    // C does the step in the editor without running it: the deadline checks the autosaved code.
+    read(tokenC, put("/api/board/tests/{id}/answers", idC).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"class STEP1 {}\"}"));
+    now = START.plus(Duration.ofMinutes(10)).plusSeconds(1);
+    board.settle(now);
+    var afterA = adminTest(admin, idA);
+    assertEquals("FINISHED", afterA.path("status").asText()); assertEquals("FAILED", afterA.path("checkpoint").path("status").asText());
+    assertFalse(afterA.path("results").isNull(), "checked as usual");
+    assertEquals("STARTED", adminTest(admin, idB).path("status").asText());
+    assertEquals("STARTED", adminTest(admin, idC).path("status").asText(), "its deadline moved with the pause");
+    var currentA = read(tokenA, get("/api/board/current"));
+    assertTrue(currentA.path("test").isNull()); assertEquals(idA, currentA.path("checkpointFailedTestId").asLong());
+    assertTrue(read(tokenB, get("/api/board/current")).path("checkpointFailedTestId").isMissingNode());
+    now = START.plus(Duration.ofMinutes(11)).plusSeconds(1);
+    board.settle(now);
+    var afterC = adminTest(admin, idC);
+    assertEquals("STARTED", afterC.path("status").asText()); assertEquals("PASSED", afterC.path("checkpoint").path("status").asText());
+  }
+
+  @Test void anAttestationWithoutAFirstStepCheckHasNoCheckpoint() throws Exception {
+    String admin = login("admin", "admin-pass");
+    db.update("update tasks set active=0 where mode='ATTESTATION'");
+    attestationTask(skill("BT_NOCP", 99), "attest:nocp-1", "ref");
+    String token = createStudent("nocp-a", "Нина", "NOCP"); long user = studentId("nocp-a");
+    long id = read(token, post("/api/board/tests/{id}/start", callAttestation(admin, user, null).path("id").asLong())).path("id").asLong();
+    var run = read(token, post("/api/board/tests/{id}/run", id).contentType(MediaType.APPLICATION_JSON).content("{\"item\":\"code\",\"code\":\"x\"}"));
+    assertTrue(run.path("checkpoint").isMissingNode() || run.path("checkpoint").isNull());
+    now = START.plus(Duration.ofMinutes(12));
+    board.settle(now);
+    assertEquals("STARTED", adminTest(admin, id).path("status").asText());
+    assertTrue(adminTest(admin, id).path("checkpoint").isMissingNode() || adminTest(admin, id).path("checkpoint").isNull());
+  }
+
+  @Test void theBankStoresTheFirstStepCheck(@Autowired AttestationBank bank) throws Exception {
+    skill("BT_FS", 99);
+    bank.load(AttestationBank.ATTESTATION, json.readTree("{\"tasks\":[{\"key\":\"attest:fs-one\",\"language\":\"JAVA\",\"skill\":\"BT_FS\",\"title\":\"t\",\"statement\":\"s\",\"starter\":\"x\",\"testSource\":\"T\",\"testFileName\":\"TestHarness.java\",\"goalJson\":\"{}\",\"firstStep\":{\"testSource\":\"STEP\",\"testFileName\":\"StepHarness.java\"}}]}"));
+    assertEquals("STEP", db.queryForObject("select first_step_source from tasks where external_key='attest:fs-one'", String.class));
+    bank.load(AttestationBank.ATTESTATION, json.readTree("{\"tasks\":[{\"key\":\"attest:fs-one\",\"language\":\"JAVA\",\"skill\":\"BT_FS\",\"title\":\"t\",\"statement\":\"s\",\"starter\":\"x\",\"testSource\":\"T\",\"testFileName\":\"TestHarness.java\",\"goalJson\":\"{}\"}]}"));
+    assertNull(db.queryForObject("select first_step_source from tasks where external_key='attest:fs-one'", String.class), "the firstStep left the bank");
+  }
+
+  private JsonNode summaryOf(String admin, String group, long id) throws Exception {
+    for (var t : read(admin, get("/api/admin/board").param("group", group).param("language", "JAVA")).path("active")) if (t.path("id").asLong() == id) return t;
+    throw new AssertionError("no test " + id + " in the active list of " + group);
+  }
+
   private long attestationTask(String skill, String key, String reference) {
     long id = task(skill, 3, "CURATED", key, "{\"kind\":\"OUTPUT_TEXT\",\"expectedOutput\":\"ok\\n\"}", reference);
     db.update("update tasks set mode='ATTESTATION',starter_code=?,title=? where id=?", "starter " + id, "Сквозная " + id, id);

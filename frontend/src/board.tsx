@@ -1,4 +1,5 @@
 import { BoardTaskBank } from './boardTaskBank'
+import { AttestationPulse, CheckpointBanner, checkpointEndedText } from './attestationCheckpoint'
 import './board-controls.css'
 import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { uiText } from './uiText'
@@ -17,7 +18,7 @@ import { dayNumber, dayString, lagText, plural, shortDay, StatusChip } from './s
 import type {
   BoardAdminItem, BoardAdminTest, BoardAnswers, BoardAssessment, BoardAttestationPool, BoardCheck, BoardCoverage, BoardCurrent, BoardFormat, BoardGrade, BoardItemKind, BoardJournal, BoardLine,
   BoardMember, BoardOverview, BoardPacePlan, BoardReportItem, BoardRun, BoardScore, BoardSettings, BoardStation, BoardStatus, BoardStudentGrade, BoardStudentItem,
-  BoardStudentTest, BoardTestSummary, ConsoleRun, CourseLanguage, Id, StationCurrent,
+  BoardCheckpoint, BoardStudentTest, BoardTestSummary, ConsoleRun, CourseLanguage, Id, StationCurrent,
 } from './types'
 
 type Request = <T>(action: () => Promise<T>) => Promise<T | undefined>
@@ -292,13 +293,15 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const [stdin, setStdin] = useState('')
   const [runs, setRuns] = useState<Record<string, { console: ConsoleRun; n: number }>>({})
   const [running, setRunning] = useState<string | null>(null)
+  const [checkpointMessage, setCheckpointMessage] = useState<string | null>(null)
   async function runItem(item: FixItem | CodeItem, text: string) {
     const key = itemKey(item)
     setStyleRuns(current => ({ ...current, [key]: { source: text, warnings: checkCodeStyle(item.language, text) } }))
     setRunning(key); setError('')
     try {
-      const result = await send<{ console: ConsoleRun }>('run', 'POST', { item: key, code: text, revision: revision.current, stdin })
+      const result = await send<{ console: ConsoleRun; checkpoint?: BoardCheckpoint | null }>('run', 'POST', { item: key, code: text, revision: revision.current, stdin })
       setRuns(r => ({ ...r, [key]: { console: result.console, n: (r[key]?.n ?? 0) + 1 } }))
+      setCheckpointMessage(result.checkpoint?.message ?? null)
     }
     catch (e) { setError(e instanceof Error ? e.message : tr(currentLocale(), "Не удалось запустить программу", "Impossible d’exécuter le programme", "تعذر تشغيل البرنامج")) }
     finally { setRunning(null) }
@@ -386,6 +389,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
       </div>
     </header>
     {error && <p className="board-error" role="alert">{error}</p>}
+    {attest && <CheckpointBanner checkpoint={test.checkpoint} message={test.checkpoint?.status ? null : checkpointMessage} />}
     {replaced && <p key={replaced.n} className="board-notice" role="status"><Icon name="refresh" size={20} /> {uiText("Задание заменено:")} {replaced.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}{uiText(". Начни его заново — таймер идёт дальше.")}</p>}
     {addedNotice && <p key={addedNotice.n} className="board-notice" role="status"><Icon name="flag" size={20} /> {uiText("Добавлено задание:")} {addedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
     <div className="board-body">
@@ -619,12 +623,12 @@ export function BoardDone({ onLogout }: { onLogout: () => void }) {
 }
 
 /** After an attestation from the student's own account: nobody is signed out, «Вернуться к урокам» leaves this screen. */
-export function AttestationDone({ onBack }: { onBack: () => void }) {
+export function AttestationDone({ onBack, checkpointFailed }: { onBack: () => void; checkpointFailed?: boolean }) {
   return <main className="board-screen board-done">
     <div className="board-done-card">
-      <span className="board-done-icon"><Icon name="check" size={44} /></span>
-      <h1 className="display">{uiText("Работа сдана")}</h1>
-      <p>{uiText("Преподаватель посмотрит и поставит оценку.")}</p>
+      <span className="board-done-icon"><Icon name={checkpointFailed ? 'flag' : 'check'} size={44} /></span>
+      <h1 className="display">{checkpointFailed ? tr(currentLocale(), 'Аттестация завершена', 'Évaluation terminée', 'الامتحان انتهى') : uiText("Работа сдана")}</h1>
+      <p>{checkpointFailed ? checkpointEndedText() : uiText("Преподаватель посмотрит и поставит оценку.")}</p>
       <button type="button" className="primary big" onClick={onBack} autoFocus>{uiText("Вернуться к урокам")} <Icon name="arrow" size={18} /></button>
     </div>
   </main>
@@ -1174,6 +1178,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
               <BoardStatusTag status={t.status} />
               <Countdown test={t} now={now} />
               <KindsNote test={t} />
+              {isAttestation(t) && <AttestationPulse test={t} now={now} busy={busy === `finish:${t.id}`} onFinish={() => act('finish', t)} />}
               {t.stationName && <small className="board-kinds-note board-station-note" title={t.stationName}><Icon name="flag" size={13} /> {uiText("на компьютере у доски")}</small>}
               {t.status === 'FINISHED' && <span className="board-active-grade">{t.assessmentStatus === 'PENDING' ? <><span className="spinner" aria-hidden="true" /> {uiText("LLM оценивает")}</> : <>{uiText("предложено")} <GradeChip grade={t.suggestedGrade} small /></>}{t.finalGrade && <> {uiText("· итог")} <GradeChip grade={t.finalGrade} small /></>}</span>}
             </div>
