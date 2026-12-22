@@ -1247,6 +1247,41 @@ class BoardTestsIntegrationTest {
     expect(token, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"topic\":\"BT_ADD\",\"kind\":\"code\"}"), status().isBadRequest(), "FORBIDDEN");
   }
 
+  @Test void theTeacherRemovesAnItemOfARunningTest() throws Exception {
+    String admin = login("admin", "admin-pass");
+    String token = createStudent("rm-a", "Аня", "B-RM"); long user = studentId("rm-a");
+    simpleBank(user, "BT_RM");
+    codeTask("BT_RM", 1, "CURATED", "curated:bt_rm-extra:1");
+    codeTask("BT_RM", 1, "CURATED", "curated:bt_rm-spare:1");
+    var started = startTest(admin, token, user, List.of("code")); long id = started.path("id").asLong();
+    var added = read(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"code\"}"));
+    long removedTask = added.path("items").get(1).path("taskId").asLong();
+    int revision = read(token, get("/api/board/current")).path("test").path("revision").asInt();
+    read(token, put("/api/board/tests/{id}/answers", id).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"first\",\"code_1\":\"second\",\"revision\":" + revision + "}"));
+    var removed = read(admin, post("/api/admin/board/tests/{id}/items/{key}/remove", id, "code_1"));
+    assertEquals(1, removed.path("items").size());
+    assertEquals(added.path("items").get(0).path("taskId").asLong(), removed.path("items").get(0).path("taskId").asLong());
+    assertEquals(started.path("endsAt"), removed.path("endsAt"), "the timer goes on");
+    var view = read(token, get("/api/board/current")).path("test");
+    assertEquals(1, view.path("items").size());
+    assertEquals(revision + 1, view.path("revision").asInt());
+    // The last item stays; an unknown or already removed key is refused.
+    expect(admin, post("/api/admin/board/tests/{id}/items/{key}/remove", id, "code"), status().isBadRequest(), "BOARD_LAST_ITEM");
+    expect(admin, post("/api/admin/board/tests/{id}/items/{key}/remove", id, "code_1"), status().isBadRequest(), "INVALID_ITEM");
+    expect(token, post("/api/admin/board/tests/{id}/items/{key}/remove", id, "code"), status().isBadRequest(), "FORBIDDEN");
+    // A new item takes a new key and never the removed task.
+    var again = read(admin, post("/api/admin/board/tests/{id}/items", id).contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"code\"}"));
+    assertEquals("code_2", again.path("items").get(1).path("itemKey").asText());
+    assertNotEquals(removedTask, again.path("items").get(1).path("taskId").asLong());
+    read(admin, post("/api/admin/board/tests/{id}/items/{key}/remove", id, "code_2"));
+    // The student finishes: only the remaining item is checked.
+    read(token, post("/api/board/tests/{id}/finish", id).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":" + (revision + 3) + "}"));
+    var after = adminTest(admin, id);
+    assertEquals("FINISHED", after.path("status").asText());
+    assertEquals(1, after.path("items").size());
+    assertEquals(1, after.path("results").size());
+  }
+
   @Test void theTeacherReplacesAnItemOfARunningTestAndTheAnswerStartsOver() throws Exception {
     String admin = login("admin", "admin-pass");
     String token = createStudent("rp-a", "Рита", "B-RP"); long a = studentId("rp-a");

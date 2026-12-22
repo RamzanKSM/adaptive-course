@@ -1838,6 +1838,12 @@ public class ApiController {
         return boardTests.replaceItem(id, kind);
     }
 
+    @PostMapping("/admin/board/tests/{id}/items/{key}/remove")
+    public Map<String, Object> removeBoardItem(@PathVariable long id, @PathVariable String key, HttpServletRequest r) {
+        admin(r);
+        return boardTests.removeItem(id, key);
+    }
+
     @GetMapping("/admin/board/settings")
     public Map<String, Object> boardSettings(HttpServletRequest r) {
         admin(r);

@@ -892,7 +892,7 @@ class BoardTests implements DisposableBean {
         String kind = (String) selectedItem.get("kind");
         boolean stale = stale(selectedItem, revision);
         // Only the same task and replacement generation may receive this run; appending another item is harmless.
-        String sameItem = " and exists (select 1 from json_each(board_tests.items_json) i where coalesce(json_extract(i.value,'$.itemKey'),json_extract(i.value,'$.kind'))=? and json_extract(i.value,'$.taskId')=? and coalesce(json_extract(i.value,'$.replacedRevision'),-1)=?)";
+        String sameItem = " and exists (select 1 from json_each(board_tests.items_json) i where coalesce(json_extract(i.value,'$.itemKey'),json_extract(i.value,'$.kind'))=? and json_extract(i.value,'$.taskId')=? and coalesce(json_extract(i.value,'$.replacedRevision'),-1)=? and json_extract(i.value,'$.removedRevision') is null)";
         Object taskId = selectedItem.get("taskId");
         int replacedRevision = selectedItem.get("replacedRevision") instanceof Number n ? n.intValue() : -1;
         if (!stale)
@@ -1837,7 +1837,7 @@ class BoardTests implements DisposableBean {
             Language lang = Language.of(t.get("language"));
             if (!topic.isBlank() && count("select count(*) from skills where language=? and code=?", lang.name(), topic) == 0)
                 throw new ApiError("INVALID_TOPICS", "Неизвестная тема курса");
-            var items = new ArrayList<>(items(t));
+            var items = new ArrayList<>(allItems(t));
             Set<Long> usedTasks = new HashSet<>();
             for (var existing : items) {
                 usedTasks.add(((Number) existing.get("taskId")).longValue());
@@ -1854,7 +1854,7 @@ class BoardTests implements DisposableBean {
             if (topics == null) {
                 var call = selection(t);
                 topics = call != null && call.get("date") != null ? minimum : items.stream()
-                        .filter(item -> !item.containsKey("itemKey"))
+                        .filter(item -> !item.containsKey("itemKey") && !removed(item))
                         .map(item -> (String) item.get("skillCode")).distinct().toList();
             }
             var fresh = chooseItems(((Number) t.get("user_id")).longValue(), lang, List.of(kind), minimum, now,
@@ -1893,9 +1893,9 @@ class BoardTests implements DisposableBean {
             var t = load(id);
             if (!"STARTED".equals(t.get("status")) || (t.get("paused_at") == null && now.isAfter(instant(t.get("ends_at")).plus(GRACE))))
                 throw new ApiError("BOARD_TEST_NOT_RUNNING", "Заменить задание можно только в идущем тесте");
-            var items = new ArrayList<>(items(t));
+            var items = new ArrayList<>(allItems(t));
             int index = -1;
-            for (int i = 0; i < items.size(); i++) if (itemKey(items.get(i)).equals(key)) index = i;
+            for (int i = 0; i < items.size(); i++) if (itemKey(items.get(i)).equals(key) && !removed(items.get(i))) index = i;
             if (index < 0)
                 throw new ApiError("INVALID_ITEM", "В этом тесте нет такого задания");
             if (selection(t) != null && selection(t).containsKey("taskId") && !items.get(index).containsKey("itemKey"))
@@ -1912,7 +1912,7 @@ class BoardTests implements DisposableBean {
                 usedTasks.add(task);
                 if (item.get("replacedTaskIds") instanceof List<?> earlier)
                     for (Object e : earlier) usedTasks.add(((Number) e).longValue());
-                if (!key.equals(itemKey(item)) && !kind.equals(item.get("kind")) && BoardItems.ALL.contains(item.get("kind")))
+                if (!key.equals(itemKey(item)) && !removed(item) && !kind.equals(item.get("kind")) && BoardItems.ALL.contains(item.get("kind")))
                     chosen.put((String) item.get("kind"), new Fit(new Candidate(task, (String) item.get("skillCode"), null, null, null, null, false, null, null, null, null, null), null, 0));
             }
             Set<String> usedStories = new HashSet<>();
@@ -1946,6 +1946,39 @@ class BoardTests implements DisposableBean {
             if (db.update("update board_tests set items_json=?,answers_json=" + set.sql() + ",items_revision=items_revision+1,"
                                   + "checkpoint_at=case when ? then ? else checkpoint_at end,checkpoint_status=case when ? then null else checkpoint_status end where id=? and status='STARTED' and items_revision=?", params.toArray()) > 0) {
                 log.info("Board test {}: the {} item replaced, task {} → {}", id, kind, old.get("taskId"), fresh.get("taskId"));
+                return adminView(load(id));
+            }
+            if (attempt > 0) throw new ApiError("BOARD_TEST_CHANGED", "Тест только что изменился — попробуй ещё раз");
+        }
+    }
+
+    /**
+     * POST /api/admin/board/tests/{id}/items/{key}/remove: the teacher takes one item out of a running test (owner,
+     * 2026-12-21). The item stays in items_json marked removedRevision — its task is not chosen again in this test, its key
+     * is not reused, the answer typed so far stays in answers_json — but the screens, the checks, the assessment and the
+     * points no longer see it. The last item and an attestation's task cannot be removed; the timer goes on.
+     */
+    Map<String, Object> removeItem(long id, String key) {
+        Instant now = now();
+        settle(now);
+        for (int attempt = 0; ; attempt++) {
+            var t = load(id);
+            if (!"STARTED".equals(t.get("status")) || (t.get("paused_at") == null && now.isAfter(instant(t.get("ends_at")).plus(GRACE))))
+                throw new ApiError("BOARD_TEST_NOT_RUNNING", "Убрать задание можно только в идущем тесте");
+            if (attestation(t))
+                throw new ApiError("BOARD_FIXED_TASK", "Из аттестации нельзя убрать задание");
+            var items = new ArrayList<Map<String, Object>>(allItems(t));
+            int index = -1;
+            for (int i = 0; i < items.size(); i++) if (itemKey(items.get(i)).equals(key) && !removed(items.get(i))) index = i;
+            if (index < 0)
+                throw new ApiError("INVALID_ITEM", "В этом тесте нет такого задания");
+            if (items.stream().filter(item -> !removed(item)).count() < 2)
+                throw new ApiError("BOARD_LAST_ITEM", "Это последнее задание теста — его можно заменить, но не убрать");
+            var item = new LinkedHashMap<>(items.get(index));
+            item.put("removedRevision", revision(t) + 1);
+            items.set(index, item);
+            if (db.update("update board_tests set items_json=?,items_revision=items_revision+1 where id=? and status='STARTED' and items_revision=?", write(items), id, revision(t)) > 0) {
+                log.info("Board test {}: the {} item removed (task {})", id, key, item.get("taskId"));
                 return adminView(load(id));
             }
             if (attempt > 0) throw new ApiError("BOARD_TEST_CHANGED", "Тест только что изменился — попробуй ещё раз");
@@ -2241,9 +2274,23 @@ class BoardTests implements DisposableBean {
         return t;
     }
 
+    /**
+     * The test's items; an item the teacher removed (removedRevision) stays only in items_json, see allItems.
+     */
     private List<Map<String, Object>> items(Map<String, Object> t) {
+        return allItems(t).stream().filter(item -> !removed(item)).toList();
+    }
+
+    /**
+     * Every item of items_json, the removed ones included: their tasks stay used, their keys taken (removeItem).
+     */
+    private List<Map<String, Object>> allItems(Map<String, Object> t) {
         return t.get("items_json") == null ? List.of() : read((String) t.get("items_json"), new TypeReference<List<Map<String, Object>>>() {
         });
+    }
+
+    private static boolean removed(Map<String, Object> item) {
+        return item.get("removedRevision") != null;
     }
 
     private Map<String, Object> answers(Map<String, Object> t) {

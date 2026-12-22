@@ -310,6 +310,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   // ───── the teacher replaced an item: a new revision; the replaced items start over, the others keep the local answers ─────
   const [replaced, setReplaced] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
   const [addedNotice, setAddedNotice] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
+  const [removedNotice, setRemovedNotice] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
   useEffect(() => {
     const next = test.revision ?? 0
     if (next === revision.current || !test.items?.length) return
@@ -321,6 +322,17 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     const before = new Set(items.map(itemKey))
     const replacedItems = test.items.filter(i => before.has(itemKey(i)) && (i.replacedRevision ?? 0) > previousRevision)
     const added = test.items.filter(i => !before.has(itemKey(i)))
+    const after = new Set(test.items.map(itemKey))
+    const removedItems = items.filter(i => !after.has(itemKey(i)))
+    // The teacher removed an item: the step stays on the item the student looks at (or the nearest one).
+    const activeKey = active ? itemKey(active) : null
+    const at = test.items.findIndex(i => itemKey(i) === activeKey)
+    if (at >= 0) setStep(at); else setStep(s => Math.max(0, Math.min(s, test.items.length - 1)))
+    for (const item of removedItems) changed.current.delete(itemKey(item))
+    if (removedItems.length) {
+      setRuns(r => Object.fromEntries(Object.entries(r).filter(([key]) => after.has(key))))
+      setRemovedNotice(current => ({ kinds: removedItems.map(i => i.kind), n: (current?.n ?? 0) + 1 }))
+    }
     setItems(test.items)
     setAnswers(current => {
       const updated = { ...current }
@@ -336,6 +348,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   useEffect(() => { if (!replaced) return; const timer = setTimeout(() => setReplaced(null), 10_000); return () => clearTimeout(timer) }, [replaced])
 
   useEffect(() => { if (!addedNotice) return; const timer = setTimeout(() => setAddedNotice(null), 10_000); return () => clearTimeout(timer) }, [addedNotice])
+  useEffect(() => { if (!removedNotice) return; const timer = setTimeout(() => setRemovedNotice(null), 10_000); return () => clearTimeout(timer) }, [removedNotice])
 
   // Steps: ← → between the tabs (WAI-ARIA tabs pattern).
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
@@ -392,6 +405,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     {attest && <CheckpointBanner checkpoint={test.checkpoint} message={test.checkpoint?.status ? null : checkpointMessage} />}
     {replaced && <p key={replaced.n} className="board-notice" role="status"><Icon name="refresh" size={20} /> {uiText("Задание заменено:")} {replaced.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}{uiText(". Начни его заново — таймер идёт дальше.")}</p>}
     {addedNotice && <p key={addedNotice.n} className="board-notice" role="status"><Icon name="flag" size={20} /> {uiText("Добавлено задание:")} {addedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
+    {removedNotice && <p key={removedNotice.n} className="board-notice" role="status"><Icon name="x" size={20} /> {tr(currentLocale(), "Преподаватель убрал задание:", "L’enseignant a retiré l’exercice :", "المعلم شال التمرين:")} {removedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
     <div className="board-body">
       {items.map((item, i) => {
         const next = items[i + 1], prev = items[i - 1]
@@ -1294,7 +1308,7 @@ function checkOf(test: BoardAdminTest, item: BoardAdminItem, index: number): Boa
   return results[key] ?? null
 }
 /** The centre of an opened test: its items as tabs, one at a time, then the points and the runs. */
-function BoardTestItems({ test, onReplace, onAccept }: { test: BoardAdminTest; onReplace?: (key: string, kind: BoardItemKind) => Promise<boolean>; onAccept?: (key: string, accepted: boolean) => Promise<boolean> }) {
+function BoardTestItems({ test, onReplace, onRemove, onAccept }: { test: BoardAdminTest; onReplace?: (key: string, kind: BoardItemKind) => Promise<boolean>; onRemove?: (key: string, kind: BoardItemKind) => Promise<boolean>; onAccept?: (key: string, accepted: boolean) => Promise<boolean> }) {
   const items = test.items ?? []
   const accepted = new Set(test.acceptedItems ?? [])
   const explanation = (item: BoardAdminItem) => test.assessment?.status === 'DONE' ? test.assessment.items?.find(i => (i.itemKey || i.item) === itemKey(item)) : undefined
@@ -1319,7 +1333,9 @@ function BoardTestItems({ test, onReplace, onAccept }: { test: BoardAdminTest; o
       const check = checkOf(test, item, i)
       return <BoardItemBlock key={itemKey(item)} id={`board-review-${test.id}-${itemKey(item)}`} labelledBy={`board-review-tab-${test.id}-${itemKey(item)}`} hidden={i !== shown}
         item={item} check={check} explanation={explanation(item)} attestation={isAttestation(test)}>
-        {onReplace && !(test.bankTask && !item.itemKey) && <ReplaceItem key={`${itemKey(item)}:${item.taskId ?? ''}`} kind={item.kind} onReplace={kind => onReplace(itemKey(item), kind)} />}
+        {onReplace && <ItemActions key={`${itemKey(item)}:${item.taskId ?? ''}`} kind={item.kind}
+          onReplace={test.bankTask && !item.itemKey ? undefined : kind => onReplace(itemKey(item), kind)}
+          onRemove={onRemove && items.length > 1 && !isAttestation(test) ? kind => onRemove(itemKey(item), kind) : undefined} />}
         {onAccept && check && !check.passed && <AcceptItem accepted={accepted.has(itemKey(item))} onChange={value => onAccept(itemKey(item), value)} />}
         {item.statement && <div className="board-statement-open"><small>{uiText("Условие")}</small><Markdown>{item.statement}</Markdown></div>}
         {item.kind === 'parsons' ? <ParsonsReview item={item} placed={(Array.isArray(test.answers?.[itemKey(item)]) ? test.answers?.[itemKey(item)] as string[] : null)} assembled={check?.program ?? null} />
@@ -1425,18 +1441,27 @@ function CheckTag({ check, accepted }: { check: BoardCheck | null; accepted?: bo
       : <span className={`check-tag ${check.passed ? 'ok' : 'bad'}`}><Icon name={check.passed ? 'check' : 'x'} size={14} />{check.passed ? uiText("верно") : uiText("не верно")}</span>
 }
 
-/** «Заменить задание» while the test runs: another task of the same kind; the student's answer to it starts over. */
-function ReplaceItem({ kind, onReplace }: { kind: BoardItemKind; onReplace: (kind: BoardItemKind) => Promise<boolean> }) {
-  const [confirm, setConfirm] = useState(false)
+/**
+ * While the test runs: «Заменить задание» (another task of the same kind; the student's answer to it starts over) and
+ * «Убрать задание» (the item leaves the test: no check, no points; the last item stays).
+ */
+function ItemActions({ kind, onReplace, onRemove }: { kind: BoardItemKind; onReplace?: (kind: BoardItemKind) => Promise<boolean>; onRemove?: (kind: BoardItemKind) => Promise<boolean> }) {
+  const [confirm, setConfirm] = useState<'replace' | 'remove' | null>(null)
   const [busy, setBusy] = useState(false)
-  if (!confirm) return <button type="button" className="ghost small-button board-replace-button" onClick={() => setConfirm(true)}><Icon name="refresh" size={15} />{uiText("Заменить задание")}</button>
+  if (!onReplace && !onRemove) return null
+  if (!confirm) return <div className="board-item-actions">
+    {onReplace && <button type="button" className="ghost small-button board-replace-button" onClick={() => setConfirm('replace')}><Icon name="refresh" size={15} />{uiText("Заменить задание")}</button>}
+    {onRemove && <button type="button" className="ghost small-button board-replace-button" onClick={() => setConfirm('remove')}><Icon name="x" size={15} />{tr(currentLocale(), "Убрать задание", "Retirer l’exercice", "شيل التمرين")}</button>}
+  </div>
+  const remove = confirm === 'remove'
+  const act = remove ? onRemove : onReplace
   return <div className="danger-zone open board-replace">
-    <b>{uiText("Заменить «")}{kindLabel(kind)}»?</b>
-    <p className="muted small">{uiText("Ответ на это задание сбросится, таймер идёт дальше.")}</p>
+    <b>{remove ? tr(currentLocale(), `Убрать «${kindLabel(kind)}» из теста?`, `Retirer « ${kindLabel(kind)} » du test ?`, `تشيل «${kindLabel(kind)}» من الاختبار؟`) : <>{uiText("Заменить «")}{kindLabel(kind)}»?</>}</b>
+    <p className="muted small">{remove ? tr(currentLocale(), "Задание пропадёт у студента и не войдёт в проверку и баллы, таймер идёт дальше.", "L’exercice disparaît pour l’étudiant et ne compte ni dans la vérification ni dans les points ; le chronomètre continue.", "التمرين حيختفي عند الطالب وما حيدخل في التصحيح ولا النقاط، والعداد مستمر.") : uiText("Ответ на это задание сбросится, таймер идёт дальше.")}</p>
     <div className="password-row">
-      <button type="button" className="danger-solid" disabled={busy} onClick={async () => { setBusy(true); const ok = await onReplace(kind); setBusy(false); if (ok) setConfirm(false) }}>
-        {busy ? <><span className="spinner" aria-hidden="true" /> {uiText("Заменяем…")}</> : uiText("Заменить")}</button>
-      <button type="button" className="ghost" disabled={busy} onClick={() => setConfirm(false)}>{uiText("Отмена")}</button>
+      <button type="button" className="danger-solid" disabled={busy || !act} onClick={async () => { if (!act) return; setBusy(true); const ok = await act(kind); setBusy(false); if (ok) setConfirm(null) }}>
+        {busy ? <><span className="spinner" aria-hidden="true" /> {remove ? tr(currentLocale(), "Убираем…", "Retrait…", "بنشيل…") : uiText("Заменяем…")}</> : remove ? tr(currentLocale(), "Убрать", "Retirer", "شيل") : uiText("Заменить")}</button>
+      <button type="button" className="ghost" disabled={busy} onClick={() => setConfirm(null)}>{uiText("Отмена")}</button>
     </div>
   </div>
 }
@@ -1660,6 +1685,15 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
     return true
   }
 
+  async function remove(key: string, kind: BoardItemKind) {
+    if (!test) return false
+    const value = await request(() => post<BoardAdminTest>(`/admin/board/tests/${test.id}/items/${encodeURIComponent(key)}/remove`))
+    if (!value) return false
+    setTest(value); onSaved()
+    toast({ tone: 'info', icon: 'x', title: tr(currentLocale(), `Задание убрано: ${kindLabel(kind)}`, `Exercice retiré : ${kindLabel(kind)}`, `التمرين اتشال: ${kindLabel(kind)}`), text: tr(currentLocale(), `У ${value.displayName} оно пропадёт с экрана, таймер идёт дальше`, `Il disparaît de l’écran de ${value.displayName}, le chronomètre continue`, `حيختفي من شاشة ${value.displayName}، والعداد مستمر`) })
+    return true
+  }
+
   const hint = <aside className="card board-summary" aria-label={uiText("Итог")}><h2 className="card-title">{uiText("Итог")}</h2><p className="muted small">{SUMMARY_HINT}</p></aside>
   if (failed) return <><div ref={anchor} className="pair-anchor board-detail-area"><section className="card board-detail"><div className="chart-head"><h2 className="card-title">{uiText("Тест не найден")}</h2>
     <button type="button" className="icon-button" aria-label={uiText("Закрыть")} onClick={onClose}><Icon name="x" /></button></div><p className="muted">{uiText("Возможно, его удалили.")}</p></section></div>{hint}</>
@@ -1686,7 +1720,7 @@ function BoardTestDetail({ id, anchor, request, busy, onAct, onEdit, onClose, re
         {test.status === 'CALLED' || test.status === 'CANCELLED' || test.status === 'EXPIRED'
           ? <p className="muted">{test.status === 'CALLED' ? (isAttestation(test) ? uiText("Студент ещё не начал аттестацию: задача выбирается, когда он нажмёт «Начать аттестацию».") : uiText("Студент ещё не начал тест: задания выбираются, когда он нажмёт «Начать тест»."))
             : isAttestation(test) ? uiText("Аттестация не проводилась.") : uiText("Тест не проводился.")}</p>
-          : <BoardTestItems test={test} onReplace={test.status === 'STARTED' ? replace : undefined} onAccept={test.status === 'FINISHED' && test.results ? accept : undefined} />}
+          : <BoardTestItems test={test} onReplace={test.status === 'STARTED' ? replace : undefined} onRemove={test.status === 'STARTED' ? remove : undefined} onAccept={test.status === 'FINISHED' && test.results ? accept : undefined} />}
       </section>
     </div>
     <BoardSummary test={test} assess={assess} saveGrade={saveGrade} />
