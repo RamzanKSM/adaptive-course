@@ -79,6 +79,9 @@ class OutputTask:
     # with comments removed — for what is not a node type of its own: @property, super(), finally, __init__.
     # "classattr:ClassName:attribute" checks a direct class-body Assign or AnnAssign via AST.
     must_use: list[tuple[str, str]] = field(default_factory=list)
+    # Attestation: Python statements checking only step 1 — the solution's classes (and functions) are defined, the rest
+    # of the program is not run; `cls("Name")` gives a class, `need(condition, message)` fails the step.
+    first_check: str = ""
 
 
 @dataclass
@@ -186,6 +189,30 @@ def run_checks():
         if actual != expected:
             raise AssertionError("Проверка %d из %d: с другими значениями переменных ответ неверный. Проверь, что программа вычисляет ответ из переменных и правильно обрабатывает все случаи из условия, включая граничные значения" % (number, len(CASES) - 1))
 '''
+
+# The check of step 1 alone (attestation checkpoint, `firstStep` of a task): only the top-level classes, functions and
+# imports of the solution are executed, the program itself is not run.
+FIRST_CHECKER = '''import ast
+from pathlib import Path
+
+
+def need(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
+def run_checks():
+    source = Path(__file__).with_name("solution.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    keep = [node for node in tree.body if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.Import, ast.ImportFrom))]
+    space = {{"__name__": "solution"}}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "solution.py", "exec"), space)
+
+    def cls(name):
+        need(isinstance(space.get(name), type), "Создай класс " + name)
+        return space[name]
+
+{checks}'''
 
 STRUCTURE_CHECK = '''    if not any(isinstance(node, ast.{node}) for node in ast.walk(tree)):
         raise AssertionError({message!r})
@@ -299,6 +326,9 @@ def build_output(task: OutputTask) -> list[dict]:
             "goal": {"kind": "OUTPUT_TEXT", "operation": None, "operands": [], "expectedOutput": expected, "functionName": None, "requiredConstructs": task.constructs},
             "wrong": wrong, "testInputs": [],
         })
+        if task.first_check.strip():
+            checks = "".join("    " + line + "\n" if line.strip() else "\n" for line in task.first_check.strip("\n").split("\n"))
+            built[-1]["firstStep"] = {"testSource": FIRST_CHECKER.format(checks=checks), "testFileName": "test_solution.py"}
     return built
 
 
@@ -386,6 +416,12 @@ def self_check(task: dict) -> list[str]:
     if task.get("language") == "JAVA":
         return java_tasks.self_check(task)
     problems = []
+    if task.get("firstStep"):
+        ok, why = checks_pass(task["firstStep"]["testSource"], task["reference"])
+        if not ok:
+            problems.append(f"reference fails step 1: {why}")
+        if checks_pass(task["firstStep"]["testSource"], task["starter"])[0]:
+            problems.append("the empty starter passes step 1")
     ok, why = checks_pass(task["testSource"], task["reference"])
     if not ok:
         problems.append(f"reference fails: {why}")

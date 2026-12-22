@@ -8,6 +8,11 @@ key «attest:<slug>». The local self-check runs as for the bank; then verify on
 verified file to backend/src/main/resources/attestation-tasks/bank.json (it ships with a normal deploy, AttestationBank
 loads it at startup with tasks.mode = 'ATTESTATION').
 
+A task may carry `firstStep` — the check of its step 1 alone for the attestation checkpoint (owner, 2026-12-21: the
+attestation ends when a student has not passed step 1 in its first 10 minutes). The checks live in first_steps.py by
+slug (Java: reflection on the classes after Solution, main is not run; Python: only the solution's classes and functions
+are executed); the local self-check and Verify.java require the reference to pass it and the empty starter to fail it.
+
 The same builder makes two more pools of integrative tasks (owner, 2026-10-28), written the same way:
 - `--pool integrative` — integrative/*.py, key «integ:<slug>»: the task of a topic's 3rd iteration in lessons; its `skill`
   is the topic at the task's core (1–2 earlier topics join it), → resources/integrative-tasks/bank.json;

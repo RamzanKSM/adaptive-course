@@ -16,7 +16,8 @@ import java.util.List;
  * validated before it is stored (ApiController.storeGeneratedTask): no platform internals in the statement, nothing
  * the topic has not taught yet, and TaskVerifier.verify on Piston — the reference passes, wrong solutions fail a check,
  * function tasks get their cases recorded from the reference. Writes the rows to import, with the reference program
- * (tasks.reference_code) and the wrong solutions (tasks.wrong_json).
+ * (tasks.reference_code) and the wrong solutions (tasks.wrong_json). A task with `firstStep` (the attestation checkpoint's check of
+ * step 1 alone) also gets it run on Piston: the reference must pass it and the empty starter must not; it is copied as is.
  *
  * Compile and run against the backend's classes:
  *   javac -cp "target/classes:$(cat cp.txt)" -d out Verify.java
@@ -47,6 +48,13 @@ public class Verify {
         var task = new GeneratedTask(skill, t.path("title").asText(), t.path("statement").asText(), t.path("starter").asText(), t.path("testSource").asText(),
             t.path("testFileName").asText(), t.path("reference").asText(), List.of(skill), List.of(), t.path("goal"), wrong, inputs);
         TaskVerifier.Verified verified = verifier.verify(language, task);
+        JsonNode first = t.path("firstStep"); // attestation checkpoint: the check of step 1 alone
+        if (first.isObject()) {
+          String check = first.path("testSource").asText();
+          var reference = runner.run(language, t.path("reference").asText(), check);
+          if (!reference.passed()) throw new IllegalStateException("reference fails step 1: " + reference.output());
+          if (runner.run(language, t.path("starter").asText(), check).passed()) throw new IllegalStateException("the empty starter passes step 1");
+        }
         ObjectNode row = out.addObject();
         row.put("key", key); row.put("language", language.name()); row.put("skill", skill); row.put("difficulty", t.path("difficulty").asInt());
         row.put("mode", t.path("mode").asText("NORMAL")); // RETAKE: the re-take pool, only «Повторить тему» takes it
@@ -57,6 +65,7 @@ public class Verify {
         for (var w : wrong) { ObjectNode n = wrongRows.addObject(); n.put("description", w.description()); n.put("source", w.source()); }
         ArrayNode cases = row.putArray("cases");
         for (var c : verified.cases()) { ObjectNode n = cases.addObject(); n.put("ordinal", c.ordinal()); n.put("input", c.input()); n.put("expected", c.expected()); n.put("public", c.isPublic()); }
+        if (first.isObject()) row.set("firstStep", first);
         System.out.println("✓ " + key);
       } catch (Exception e) {
         failed++;

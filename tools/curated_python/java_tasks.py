@@ -46,6 +46,7 @@ class JavaOutputTask:
     constructs: list[str] = field(default_factory=list)   # platform-enforced: if, for, while, function, class, list, try …
     checks: str = ""                      # Java statements run before the output check: need(cond, "msg"); cls("Name")
     reset: str = ""                       # Java statements run before every run, e.g. setStatic("Ticket", "sold", 0);
+    first_check: str = ""                 # attestation: Java statements checking only step 1 (classes after Solution), main is not run
 
 
 @dataclass
@@ -155,6 +156,20 @@ public class TestHarness {
       if (!other.equals(dec(EXPECTED[i]))) throw new AssertionError("Проверка " + i + " из " + total + ": с другими значениями полей ответ неверный. Проверь, что программа вычисляет ответ из полей и правильно обрабатывает все случаи из условия, включая граничные значения");
     }
     System.out.print("%(marker)s");
+  }
+}
+"""
+
+# The check of step 1 alone (attestation checkpoint, `firstStep` of a task): the student's classes, main is not run.
+FIRST_HARNESS = """import java.lang.reflect.*;
+import java.util.*;
+
+public class TestHarness {
+  static void need(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+  static Class<?> cls(String name) { try { return Class.forName(name, false, Solution.class.getClassLoader()); } catch (ClassNotFoundException e) { return null; } }
+
+  public static void main(String[] args) throws Throwable {
+%(checks)s    System.out.print("%(marker)s");
   }
 }
 """
@@ -280,11 +295,19 @@ def build_output(task: JavaOutputTask, newline_note) -> list[dict]:
             "goal": {"kind": "OUTPUT_TEXT", "operation": None, "operands": [], "expectedOutput": expected, "functionName": None, "requiredConstructs": task.constructs},
             "wrong": wrong, "testInputs": [],
         })
+        if task.first_check.strip():
+            built[-1]["firstStep"] = {"testSource": FIRST_HARNESS % {"checks": _indent(task.first_check, 4), "marker": PASS_MARKER},
+                                      "testFileName": "TestHarness.java"}
     return built
 
 
 def self_check(task: dict) -> list[str]:
     problems = []
+    if task.get("firstStep"):
+        if not checks_pass(task["firstStep"]["testSource"], task["reference"])[0]:
+            problems.append("reference fails step 1: " + checks_pass(task["firstStep"]["testSource"], task["reference"])[1])
+        if checks_pass(task["firstStep"]["testSource"], task["starter"])[0]:
+            problems.append("the empty starter passes step 1")
     ok, why = checks_pass(task["testSource"], task["reference"])
     if not ok:
         problems.append(f"reference fails: {why}")
