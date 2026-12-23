@@ -903,7 +903,7 @@ function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, p
   // «Разобрать с помощником»: the check says why a solution was rejected, the assistant helps to understand it.
   const [prefill, setPrefill] = useState<{ text: string; nonce: number } | undefined>()
   const [side, setSide] = useState<'lecture' | 'chat'>(lecture ? 'lecture' : 'chat')
-  /** A phone shows one of the three at a time; a wide screen shows the task and the side panel together. */
+  /** A phone shows one of the three at a time (side — which of the help's two); a wide screen shows the task, the lecture and the chat together. */
   const [pane, setPane] = useState<'task' | 'help'>('task')
   const askAssistant = useCallback((text: string) => { setSide('chat'); setPane('help'); setPrefill({ text, nonce: Date.now() }) }, [])
   const practiceRunning = practiceEnds != null
@@ -918,14 +918,13 @@ function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, p
     {list}
     <TaskEditor task={task} code={code} onCodeChange={updateCode} request={request} onNext={onNext} onProgress={onProgress} console={screen} onConsole={setScreen} onAskAssistant={llm?.available && !practiceRunning ? askAssistant : undefined}
       restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} practiceSave={practice ? { status: saveStatus, retry: () => void flush(), flush } : undefined} />
-    <aside className="help">
-      {!lecture && <h2 className="side-title">{tr(currentLocale(), 'Помощник', 'Assistant', 'المساعد')}</h2>}
-      {!lecture && video && <div className="help-video">{video}</div>}
-      {lecture && <div className="help-tabs" role="group" aria-label={tr(currentLocale(), 'Справка', 'Aide', 'المساعدة')}>
-        <button type="button" aria-pressed={side === 'lecture'} onClick={() => setSide('lecture')}>{lectureTab}</button>
-        <button type="button" aria-pressed={side === 'chat'} onClick={() => setSide('chat')}>{chatTab}</button></div>}
-      {lecture && <div hidden={side !== 'lecture'}><LecturePanel title={lecture.title} content={lecture.content} onOpenPage={lecture.onOpen} video={video} /></div>}
-      <div className="help-chat" hidden={side !== 'chat'}><Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} shown={side === 'chat'} /></div>
+    <aside className="help" data-side={lecture ? side : 'chat'}>
+      <div className="help-stack">
+        {lecture ? <LecturePanel title={lecture.title} content={lecture.content} onOpenPage={lecture.onOpen} video={video} /> : video && <div className="help-video">{video}</div>}
+        <div className="help-chat">
+          <h2 className="side-title">{chatTab}</h2>
+          <Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} shown={pane === 'help' && side === 'chat'} /></div>
+      </div>
     </aside>
   </div>
 }

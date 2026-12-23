@@ -302,3 +302,6 @@ The owner's idea: the group shares one editor and passes the right to write down
   topics, preview, replace, subtitles, hide, delete, and per video who opened / watched it to the end, by group. «Watched» needs the
   end reached and 70 % actually played. The first draft of video → topics (`docs/video-lectures.md`) follows the diagnostic
   blocks; block 5 is split between the «objects» and «encapsulation» videos by their content — for the owner to check.
+- 2026-12-23 the assistant's chat is always visible in a lesson (owner: «Нужно вернуть чат с помощником плюс к кнопке помощи»):
+  on a wide screen the lecture stands above and folds, the chat with its text box and «Попросить помощь» is below it; behind a tab
+  it looked removed. On a phone — the tabs «Задача», «Лекция», «Помощник».

@@ -95,11 +95,16 @@ export function LecturePage({ title, content, tasks, again, onContinue, video }:
 /** The same lecture beside the task: sections fold, so the student opens only the one needed. */
 export function LecturePanel({ title, content, onOpenPage, video }: { title: string; content: string; onOpenPage: () => void; video?: ReactNode }) {
   const { intro, sections } = useMemo(() => lectureSections(content), [content])
-  return <div className="lecture-panel">
-    <h2 className="side-title">{title}</h2>
-    {video}
-    {intro && <div className="lecture-intro"><Markdown>{intro}</Markdown></div>}
-    {sections.map((s, i) => <details key={i} className="fold"><summary>{s.title}<Icon name="down" size={16} /></summary><div className="fold-body"><Markdown>{s.body}</Markdown></div></details>)}
-    <button type="button" className="link lecture-open" onClick={onOpenPage}>{tr(currentLocale(), 'Открыть лекцию целиком', 'Ouvrir la leçon entière', 'افتح المحاضرة كاملة')}</button>
+  /** On a wide screen the panel stands above the chat and folds to its heading, giving the chat the whole height. */
+  const [open, setOpen] = useState(true)
+  return <div className={`lecture-panel ${open ? '' : 'folded'}`}>
+    <h2 className="side-title"><span>{title}</span>
+      <button type="button" className="link lecture-fold" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? tr(currentLocale(), 'Свернуть', 'Réduire', 'اطوي') : tr(currentLocale(), 'Лекция', 'Leçon', 'المحاضرة')}<Icon name="down" size={16} /></button></h2>
+    <div className="lecture-panel-body">
+      {video}
+      {intro && <div className="lecture-intro"><Markdown>{intro}</Markdown></div>}
+      {sections.map((s, i) => <details key={i} className="fold"><summary>{s.title}<Icon name="down" size={16} /></summary><div className="fold-body"><Markdown>{s.body}</Markdown></div></details>)}
+      <button type="button" className="link lecture-open" onClick={onOpenPage}>{tr(currentLocale(), 'Открыть лекцию целиком', 'Ouvrir la leçon entière', 'افتح المحاضرة كاملة')}</button>
+    </div>
   </div>
 }

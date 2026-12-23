@@ -234,12 +234,12 @@ html { overflow-x: clip; scroll-padding-top: calc(var(--topbar-h, 60px) + 12px);
 .game-stat small { grid-column: 1 / -1; }
 
 /* ───────── Segmented choice ───────── */
-.segmented, .period, .effort-options, .help-tabs, .work-tabs { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
-.segmented button, .period button, .effort-options button, .help-tabs button, .work-tabs button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font-size: 14px; }
-:is(.segmented, .period, .effort-options, .help-tabs, .work-tabs) button + button { border-inline-start: 1px solid var(--line); }
-:is(.segmented, .period, .effort-options, .help-tabs, .work-tabs) button:hover:not(:disabled, .active, [aria-pressed="true"]) { background: var(--bg); }
-:is(.segmented, .period, .effort-options) button.active, :is(.help-tabs, .work-tabs) button[aria-pressed="true"] { background: var(--ink); color: #fff; }
-:is(.segmented, .period, .effort-options, .help-tabs, .work-tabs) button:focus-visible { outline-offset: -3px; }
+.segmented, .period, .effort-options, .work-tabs { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.segmented button, .period button, .effort-options button button, .work-tabs button { min-height: 36px; padding: 6px 14px; border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font-size: 14px; }
+:is(.segmented, .period, .effort-options, .work-tabs) button + button { border-inline-start: 1px solid var(--line); }
+:is(.segmented, .period, .effort-options, .work-tabs) button:hover:not(:disabled, .active, [aria-pressed="true"]) { background: var(--bg); }
+:is(.segmented, .period, .effort-options) button.active, .work-tabs button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+:is(.segmented, .period, .effort-options, .work-tabs) button:focus-visible { outline-offset: -3px; }
 
 /* ───────── Empty / loading ───────── */
 .empty-state { max-width: 620px; margin: 56px auto; text-align: center; display: grid; justify-items: center; gap: 6px; }
@@ -340,10 +340,21 @@ html { overflow-x: clip; scroll-padding-top: calc(var(--topbar-h, 60px) + 12px);
 .empty-task { display: grid; justify-items: start; align-content: start; max-width: 640px; }
 .empty-task .muted { margin-bottom: 14px; }
 .help { min-width: 0; background: var(--surface); border-inline-start: 1px solid var(--line); }
-.help-tabs { display: flex; margin: 16px 20px; }
-.help-tabs button { flex: 1; }
-.lecture-panel { padding-bottom: 24px; }
-.lecture-panel .side-title { padding: 0 20px 12px; }
+.lecture-panel-body { padding-bottom: 16px; }
+.lecture-panel .side-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding: 14px 20px 10px; }
+.lecture-fold { display: inline-flex; align-items: center; gap: 4px; flex: none; font: 500 13.5px/1.3 var(--font-body); }
+.lecture-fold .icon { transition: transform var(--fast) var(--ease-out); }
+.lecture-fold[aria-expanded="true"] .icon { transform: rotate(180deg); }
+/* A wide screen: the lecture above, the chat below, both always in sight; the lecture scrolls on its own. */
+@media (min-width: 801px) {
+  .help-stack { position: sticky; top: var(--topbar-h, 60px); display: flex; flex-direction: column; min-height: 440px; height: calc(100vh - var(--topbar-h, 60px) - 88px); }
+  .help-stack > .lecture-panel { display: flex; flex-direction: column; flex: 0 1 auto; max-height: 42%; min-height: 0; border-bottom: 1px solid var(--line); }
+  .lecture-panel-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .lecture-panel.folded .lecture-panel-body { display: none; }
+  .help-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .help-chat .chat { flex: 1; min-height: 0; height: auto; max-height: none; }
+  .help-chat .messages { min-height: 70px; }
+}
 .lecture-intro { padding: 0 20px 12px; font-size: 14.5px; }
 .fold { margin: 0; border-top: 1px solid var(--line); }
 .fold:last-of-type { border-bottom: 1px solid var(--line); }
@@ -378,7 +389,7 @@ button.link.lecture-open { margin: 16px 20px 0; }
 .burst i.round { width: 8px; height: 8px; border-radius: 50%; }
 
 /* ───────── Chat ───────── */
-.help-chat { position: sticky; top: var(--topbar-h, 60px); }
+.help-chat .side-title { margin: 0; padding: 14px 20px 4px; }
 .chat { display: flex; flex-direction: column; min-height: 440px; height: calc(100vh - var(--topbar-h, 60px) - 74px); max-height: 860px; padding: 0 20px 18px; }
 .help > .chat { position: sticky; top: var(--topbar-h, 60px); padding-top: 18px; }
 .chat-head { padding-bottom: 6px; }
@@ -538,14 +549,17 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
 
 /* ───────── Responsive ───────── */
 @media (max-width: 1240px) {
-  .work { grid-template-columns: minmax(0, 1fr) 330px; }
-  .lesson-tasks { grid-column: 1 / -1; display: flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .work { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto 1fr; }
+  .work.no-tasks { grid-template-rows: none; }
+  .work:not(.no-tasks) > .help { grid-column: 2; grid-row: 1 / 3; }
+  .lesson-tasks { grid-column: 1; display: flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .lesson-route { flex: none; padding: 8px 20px 8px 32px; gap: 3px; }
   .lesson-tasks ol { display: flex; flex-wrap: wrap; border: 0; }
   .lesson-tasks li { display: flex; flex: none; border-top: 0; border-inline-start: 1px solid var(--line); padding: 14px 16px; }
   .lesson-tasks-topic { display: none; }
   .task-name { white-space: nowrap; }
 }
+@media (min-width: 801px) and (max-width: 1100px) { .help-stack { height: calc(100vh - var(--topbar-h, 60px) - 140px); } }
 @media (max-width: 1100px) {
   .band-row { flex-wrap: wrap; padding-top: 10px; }
   .band-slot { order: 5; flex-basis: 100%; }
@@ -602,7 +616,7 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
   .work, .work.no-tasks { display: block; min-height: 0; }
   .work-tabs { display: flex; margin: 12px 16px 0; }
   .work-tabs button { flex: 1; min-height: 42px; padding: 6px 4px; }
-  .help-tabs { display: none; }
+  .help[data-side="chat"] .lecture-panel, .help[data-side="lecture"] .help-chat, .lecture-fold { display: none; }
   .work[data-pane="task"] > .help, .work[data-pane="help"] > :is(.task, .lesson-tasks) { display: none; }
   .lesson-tasks { margin-top: 12px; border-top: 1px solid var(--line); }
   .lesson-route { padding: 8px 16px; }
@@ -615,7 +629,8 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
   .task { padding: 16px 16px 96px; }
   .task-head .title { font-size: 22px; }
   .help { border: 0; padding-top: 16px; min-height: calc(100vh - 260px); }
-  .chat { height: auto; max-height: none; min-height: calc(100dvh - 290px); padding: 0 16px 16px; }
+  .chat { height: auto; max-height: none; min-height: calc(100dvh - 322px); padding: 0 16px 16px; }
+  .help-chat .side-title { display: none; }
   .messages { max-height: 60vh; }
   .work > .task .task-actions { position: fixed; z-index: 25; inset: auto 0 0 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line-strong); flex-wrap: nowrap; }
   .task-actions .primary { flex: 1; }
@@ -1775,7 +1790,6 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 [dir="rtl"] .icon-arrow { transform: scaleX(-1); }
 .board-attest-form .board-minutes { padding: 0; }
 .settings-page + .card, .analytics + .analytics { margin-top: 16px; }
-.help > .side-title { padding: 16px 20px 6px; margin: 0; }
 @media (max-width: 520px) { .detail-task-row { flex-wrap: wrap; } .detail-task-row .task-row-main { flex: 1 1 75%; } .detail-task-row .task-row-meta { margin-inline-start: 34px; } }
 .students-desk > .desk-main { scroll-margin-top: var(--topbar-h, 60px); }
 @media (max-width: 1100px) { .students-desk > .desk-main { min-height: 100vh; } }
