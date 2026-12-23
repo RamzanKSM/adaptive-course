@@ -293,3 +293,12 @@ The owner's idea: the group shares one editor and passes the right to write down
   console can be hidden. Teacher's «К доске»: the call, a running test, its report, the journal and the board PC are
   separate screens; the LLM comment is regenerated on the teacher's wish and inserted by a button. «Студенты»: the list with
   who is in a lesson on the left, the open card on the right; new account, groups and schedule open by buttons.
+- 2026-12-23 video lectures (owner: «возможность добавлять видео лекции нужна»; on the plan: «предлагать посмотреть ролик на
+  определённую тему, когда тема урока совпадает с темой ролика… придётся хранить мета инфу о ролике», upload from the browser
+  right away — «да», view statistics — «да»). A video has a course, a title, a description and topics (one video, several topics);
+  the student is offered it quietly beside the lecture when the current task's topic is one of them — the player is not forced
+  over the lecture, watching is optional and never moves progress; not offered in a practice attestation, a board test or an
+  attestation. Files are on our server (not YouTube), only for signed-in users, with seeking. The teacher's «Видеолекции»: upload,
+  topics, preview, replace, subtitles, hide, delete, and per video who opened / watched it to the end, by group. «Watched» needs the
+  end reached and 70 % actually played. The first draft of video → topics (`docs/video-lectures.md`) follows the diagnostic
+  blocks; block 5 is split between the «objects» and «encapsulation» videos by their content — for the owner to check.

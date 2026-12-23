@@ -1,0 +1,269 @@
+[
+ {
+  "file": "python/py-basics.ru.mp4",
+  "language": "PYTHON",
+  "title": "Основы Python: print, переменные, порядок выполнения",
+  "description": "Как вывести текст, завести переменную и в каком порядке выполняются строки программы.",
+  "skills": [
+   "PY_BASIC_CODE_READING",
+   "PY_VARIABLE_BASIC",
+   "PY_ASSIGNMENT",
+   "PY_ARITHMETIC_BASIC",
+   "PY_EXECUTION_FLOW_BASIC"
+  ],
+  "note": "блок 0"
+ },
+ {
+  "file": "python/py-types.ru.mp4",
+  "language": "PYTHON",
+  "title": "Числа и строки: // и %, f-строки, input",
+  "description": "Типы int, float и str, целочисленное деление и остаток, f-строки и ввод с клавиатуры.",
+  "skills": [
+   "PY_NUMBER_TYPES",
+   "PY_STRING_BASIC",
+   "PY_TYPE_CONVERSION",
+   "PY_INTEGER_DIVISION",
+   "PY_ASSIGNMENT_OPERATORS",
+   "PY_FSTRINGS"
+  ],
+  "note": "блок 1"
+ },
+ {
+  "file": "python/py-conditions.ru.mp4",
+  "language": "PYTHON",
+  "title": "Условия: if, elif, else, and, or, not",
+  "description": "Как программа выбирает, что делать: условия, сравнения и логические операции.",
+  "skills": [
+   "PY_IF_ELSE_BASIC",
+   "PY_COMPARISON_OPERATORS",
+   "PY_LOGICAL_AND",
+   "PY_LOGICAL_OR",
+   "PY_ELIF",
+   "PY_TRUTHINESS"
+  ],
+  "note": "блок 2"
+ },
+ {
+  "file": "python/py-loops.ru.mp4",
+  "language": "PYTHON",
+  "title": "Циклы for и while",
+  "description": "",
+  "skills": [
+   "PY_FOR_RANGE",
+   "PY_ACCUMULATOR_PATTERN",
+   "PY_WHILE_LOOP_BASIC",
+   "PY_LOOP_CONTROL",
+   "PY_LOOP_TERMINATION"
+  ],
+  "note": "блок 3 (ролик в очереди)"
+ },
+ {
+  "file": "python/py-lists-functions.ru.mp4",
+  "language": "PYTHON",
+  "title": "Списки, строки и функции",
+  "description": "",
+  "skills": [
+   "PY_LIST_INDEXING",
+   "PY_LIST_BASIC",
+   "PY_LIST_ITERATION",
+   "PY_STRING_SLICING",
+   "PY_STRING_METHODS",
+   "PY_FUNCTION_BASIC",
+   "PY_FUNCTION_RETURN",
+   "PY_FUNCTION_PARAMETERS"
+  ],
+  "note": "блок 4 (ролик в очереди)"
+ },
+ {
+  "file": "python/py-objects.ru.mp4",
+  "language": "PYTHON",
+  "title": "Классы и объекты: __init__ и self",
+  "description": "Что такое класс и объект, как работает __init__ и зачем нужен self.",
+  "skills": [
+   "PY_CLASS_BASIC",
+   "PY_OBJECT_CREATION",
+   "PY_INIT_METHOD",
+   "PY_SELF_BASIC"
+  ],
+  "note": "блок 5, первая половина: класс, объект, __init__, self"
+ },
+ {
+  "file": "python/py-encapsulation.ru.mp4",
+  "language": "PYTHON",
+  "title": "Инкапсуляция, @property и атрибуты класса",
+  "description": "Как спрятать данные объекта, сделать свойство через @property и чем атрибут класса отличается от атрибута объекта.",
+  "skills": [
+   "PY_ENCAPSULATION_BASIC",
+   "PY_PROPERTY_BASIC",
+   "PY_CLASS_ATTRIBUTES"
+  ],
+  "note": "блок 5, вторая половина: инкапсуляция, @property, атрибуты класса"
+ },
+ {
+  "file": "python/py-inheritance.ru.mp4",
+  "language": "PYTHON",
+  "title": "Наследование, super() и полиморфизм",
+  "description": "Как один класс наследует другой, переопределяет методы и вызывает родителя через super().",
+  "skills": [
+   "PY_INHERITANCE_BASIC",
+   "PY_METHOD_OVERRIDE",
+   "PY_POLYMORPHISM_BASIC",
+   "PY_SUPER_BASIC",
+   "PY_DUCK_TYPING"
+  ],
+  "note": "блок 6"
+ },
+ {
+  "file": "python/py-collections.ru.mp4",
+  "language": "PYTHON",
+  "title": "Коллекции: списки, кортежи, множества, словари",
+  "description": "Чем отличаются list, tuple, set и dict и какую коллекцию выбрать.",
+  "skills": [
+   "PY_LIST_OPERATIONS",
+   "PY_TUPLE_BASIC",
+   "PY_SET_BASIC",
+   "PY_DICT_BASIC",
+   "PY_COLLECTION_SELECTION",
+   "PY_COMPREHENSIONS"
+  ],
+  "note": "блок 7"
+ },
+ {
+  "file": "python/py-exceptions.ru.mp4",
+  "language": "PYTHON",
+  "title": "Исключения: try, except, finally, raise",
+  "description": "Как обработать ошибку, не уронив программу, и как выбросить своё исключение.",
+  "skills": [
+   "PY_TRY_EXCEPT_BASIC",
+   "PY_EXCEPTION_TYPES",
+   "PY_FINALLY_BASIC",
+   "PY_RAISE_BASIC"
+  ],
+  "note": "блок 8"
+ },
+ {
+  "file": "java/java-basics.ru.mp4",
+  "language": "JAVA",
+  "title": "Основы Java: вывод, переменные, типы, операции",
+  "description": "Вывод в консоль, переменные и типы, арифметика, деление с остатком и составное присваивание.",
+  "skills": [
+   "BASIC_CODE_READING",
+   "VARIABLE_BASIC",
+   "ASSIGNMENT",
+   "ARITHMETIC_BASIC",
+   "EXECUTION_FLOW_BASIC",
+   "PRIMITIVE_TYPES",
+   "STRING_BASIC",
+   "INTEGER_DIVISION",
+   "ASSIGNMENT_OPERATORS"
+  ],
+  "note": "блоки 0 и 1"
+ },
+ {
+  "file": "java/java-conditions.ru.mp4",
+  "language": "JAVA",
+  "title": "Условия: if/else, && и ||, switch",
+  "description": "Как программа выбирает, что делать: if/else, сравнения, логические И и ИЛИ, switch.",
+  "skills": [
+   "IF_ELSE_BASIC",
+   "COMPARISON_OPERATORS",
+   "LOGICAL_AND",
+   "LOGICAL_OR",
+   "SWITCH_BASIC"
+  ],
+  "note": "блок 2"
+ },
+ {
+  "file": "java/java-loops.ru.mp4",
+  "language": "JAVA",
+  "title": "Циклы for и while",
+  "description": "Как повторить действие: циклы for и while, накопление результата и завершение цикла.",
+  "skills": [
+   "FOR_LOOP_BASIC",
+   "ACCUMULATOR_PATTERN",
+   "WHILE_LOOP_BASIC",
+   "LOOP_TERMINATION"
+  ],
+  "note": "блок 3"
+ },
+ {
+  "file": "java/java-arrays-methods.ru.mp4",
+  "language": "JAVA",
+  "title": "Массивы и методы",
+  "description": "",
+  "skills": [
+   "ARRAY_INDEXING",
+   "ARRAY_BASIC",
+   "ARRAY_ITERATION",
+   "METHOD_BASIC",
+   "METHOD_PARAMETERS"
+  ],
+  "note": "блок 4 (ролик в очереди)"
+ },
+ {
+  "file": "java/java-objects.ru.mp4",
+  "language": "JAVA",
+  "title": "Классы и объекты: конструктор и this",
+  "description": "Что такое класс и объект, как работает конструктор и зачем нужен this.",
+  "skills": [
+   "CLASS_BASIC",
+   "OBJECT_CREATION",
+   "CONSTRUCTOR_BASIC",
+   "THIS_BASIC"
+  ],
+  "note": "блок 5, первая половина: класс, объект, конструктор, this"
+ },
+ {
+  "file": "java/java-encapsulation.ru.mp4",
+  "language": "JAVA",
+  "title": "Инкапсуляция: геттеры, сеттеры, static",
+  "description": "Как спрятать поля объекта, открыть их через геттеры и сеттеры и что значит static.",
+  "skills": [
+   "ENCAPSULATION_BASIC",
+   "GETTER_SETTER_BASIC",
+   "STATIC_BASIC"
+  ],
+  "note": "блок 5, вторая половина: инкапсуляция, геттеры и сеттеры, static"
+ },
+ {
+  "file": "java/java-inheritance.ru.mp4",
+  "language": "JAVA",
+  "title": "Наследование, полиморфизм и интерфейсы",
+  "description": "Как один класс наследует другой, переопределяет методы, вызывает super и реализует интерфейс.",
+  "skills": [
+   "INHERITANCE_BASIC",
+   "METHOD_OVERRIDE",
+   "POLYMORPHISM_BASIC",
+   "INTERFACE_BASIC",
+   "SUPER_BASIC"
+  ],
+  "note": "блок 6"
+ },
+ {
+  "file": "java/java-collections.ru.mp4",
+  "language": "JAVA",
+  "title": "Коллекции: List, Set, Map",
+  "description": "Списки, множества и словари в Java и как выбрать нужную коллекцию.",
+  "skills": [
+   "LIST_BASIC",
+   "SET_BASIC",
+   "MAP_BASIC",
+   "LIST_OPERATIONS",
+   "COLLECTION_SELECTION"
+  ],
+  "note": "блок 7"
+ },
+ {
+  "file": "java/java-exceptions.ru.mp4",
+  "language": "JAVA",
+  "title": "Исключения: try/catch, finally, throw, throws",
+  "description": "Как обработать ошибку, не уронив программу, и как объявить и выбросить исключение.",
+  "skills": [
+   "TRY_CATCH_BASIC",
+   "FINALLY_BASIC",
+   "THROW_BASIC",
+   "THROWS_BASIC"
+  ],
+  "note": "блок 8"
+ }
+]

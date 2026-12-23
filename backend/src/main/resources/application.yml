@@ -64,6 +64,11 @@ app:
     log-generation: ${APP_LLM_LOG_GENERATION:true}
     log-chat: ${APP_LLM_LOG_CHAT:false}
     log-review: ${APP_LLM_LOG_REVIEW:false}
+  # Video lectures (VideoLectures): files live here; empty — «videos» beside the database (in Docker: /app/data/videos, in
+  # the adaptive-data volume). An upload is streamed to disk; larger files are refused.
+  video:
+    dir: ${APP_VIDEO_DIR:}
+    max-upload-mb: ${APP_VIDEO_MAX_UPLOAD_MB:4096}
   # Default for «Настройки LLM → Помощник в hard mode»; task generation is not affected.
   hard-mode:
     chat: ${APP_HARD_MODE_CHAT:true}

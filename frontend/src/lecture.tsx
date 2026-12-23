@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { ReactNode, useId, useMemo, useRef, useState } from 'react'
 import { currentLocale, tr } from './locale'
 import { Markdown } from './editor'
 import { Icon } from './fx'
@@ -68,7 +68,7 @@ function lectureSections(content: string): { intro: string; sections: Section[] 
 }
 
 /** The whole lecture on the page: before the first task of a new topic, or opened again from the side panel. */
-export function LecturePage({ title, content, tasks, again, onContinue }: { title: string; content: string; tasks: number | null; again: boolean; onContinue: () => void }) {
+export function LecturePage({ title, content, tasks, again, onContinue, video }: { title: string; content: string; tasks: number | null; again: boolean; onContinue: () => void; video?: ReactNode }) {
   const { intro, sections } = useMemo(() => lectureSections(content), [content])
   const id = useId()
   const article = useRef<HTMLElement>(null)
@@ -80,6 +80,7 @@ export function LecturePage({ title, content, tasks, again, onContinue }: { titl
       {sections.map((s, i) => <button key={i} type="button" className={i === current ? 'active' : ''} aria-current={i === current} aria-controls={`${id}-${i}`} onClick={() => go(i)}>{s.title}</button>)}
     </nav>}
     <article ref={article} className="lecture-text" aria-label={title}>
+      {video}
       {intro && <Markdown>{intro}</Markdown>}
       {sections.map((s, i) => <section key={i} id={`${id}-${i}`} data-section={i}><h2 dir="auto">{s.title}</h2><Markdown>{s.body}</Markdown></section>)}
       <div className="lecture-next">
@@ -92,10 +93,11 @@ export function LecturePage({ title, content, tasks, again, onContinue }: { titl
 }
 
 /** The same lecture beside the task: sections fold, so the student opens only the one needed. */
-export function LecturePanel({ title, content, onOpenPage }: { title: string; content: string; onOpenPage: () => void }) {
+export function LecturePanel({ title, content, onOpenPage, video }: { title: string; content: string; onOpenPage: () => void; video?: ReactNode }) {
   const { intro, sections } = useMemo(() => lectureSections(content), [content])
   return <div className="lecture-panel">
     <h2 className="side-title">{title}</h2>
+    {video}
     {intro && <div className="lecture-intro"><Markdown>{intro}</Markdown></div>}
     {sections.map((s, i) => <details key={i} className="fold"><summary>{s.title}<Icon name="down" size={16} /></summary><div className="fold-body"><Markdown>{s.body}</Markdown></div></details>)}
     <button type="button" className="link lecture-open" onClick={onOpenPage}>{tr(currentLocale(), 'Открыть лекцию целиком', 'Ouvrir la leçon entière', 'افتح المحاضرة كاملة')}</button>

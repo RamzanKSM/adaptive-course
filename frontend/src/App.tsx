@@ -21,6 +21,7 @@ import { StudentSessionCard } from './session'
 import { StationScreen } from './station'
 import { LlmSettingsView, PracticeSettingsView } from './settings'
 import { DrawSettingsView } from './wheel'
+import { useTopicVideos, VideoLecturesAdmin, VideoOffer } from './videos'
 import { ConsolePanel, consoleText, type ConsoleOrigin } from './console'
 import { HardModeDialog, HardModeSwitch, WarningTape } from './hardmode'
 import { GroupOptions, groupCounts, groupsOf, inGroup, useGroupFilter } from './groups'
@@ -716,6 +717,9 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
     setLectureOpen(false); window.scrollTo({ top: 0 })
   }
   const openLecture = useCallback(() => { setLectureOpen(true); window.scrollTo({ top: 0 }) }, [])
+  // A video on the lesson's topic is offered beside the lecture (owner, 2026-12-23); never in a practice attestation.
+  const topicVideos = useTopicVideos(lesson?.skill?.code, !!lesson?.practice)
+  const videoOffer = topicVideos.videos.length ? <VideoOffer videos={topicVideos.videos} update={topicVideos.update} /> : undefined
   /** Solved on this screen: the list marks it while «Следующая задача» is still ahead. */
   const [solvedHere, setSolvedHere] = useState(false)
   const passedHere = useCallback(() => { setSolvedHere(true); if (practice) practicePassed() }, [practice, practicePassed])
@@ -787,10 +791,10 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
         {lesson.retake.similar && <span className="retake-similar" title={uiText("Новых задач по этой теме пока нет — это та же история с другими числами")}>{uiText("похожая на решённую")}</span>}</span>
       <button className="ghost small-button" disabled={working} onClick={() => endRetake(lesson.retake!)}>{uiText("Закончить повторение")}</button>
     </div>}
-    {reading && lecture && <LecturePage title={lecture.title} content={lecture.content} tasks={total || null} again={!firstReading} onContinue={closeLecture} />}
+    {reading && lecture && <LecturePage title={lecture.title} content={lecture.content} tasks={total || null} again={!firstReading} onContinue={closeLecture} video={videoOffer} />}
     {firstReading ? null : lesson.task
       ? <div hidden={reading}><TaskWorkspace key={`${lesson.task.id}-${practice?.id ?? "lesson"}-${!!progress?.acceleratedMode}`} task={lesson.task} llm={lesson.llm} request={request} onNext={refresh} onProgress={onProgress}
-        practiceEnds={practiceRunning ? practiceEnds : null} practice={practice} flushPractice={flushPractice} onPassed={passedHere} lecture={lecture}
+        practiceEnds={practiceRunning ? practiceEnds : null} practice={practice} flushPractice={flushPractice} onPassed={passedHere} lecture={lecture} video={practice ? undefined : videoOffer}
         list={practice ? undefined : <LessonTasks tasks={lesson.lessonTasks ?? []} current={lesson.task} solved={solvedHere} ahead={ahead.current} skill={lesson.skill?.title} progress={lesson.retake || lesson.task.hard ? undefined : skillProgress} accelerated={!!progress?.acceleratedMode} />} /></div>
       : <div className="work no-tasks enter" hidden={reading}>
         <article className={`task empty-task ${finished ? 'done' : ''}`}>
@@ -829,7 +833,7 @@ function LessonTasks({ tasks, current, solved, ahead, skill, progress, accelerat
 type ConsoleState = { run: ConsoleRun; origin: ConsoleOrigin }
 
 /** practiceEnds — while a practice's timer runs (client clock): the hint is hidden and the assistant closed; onPassed — the task was accepted. */
-function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, practice, flushPractice, onPassed, lecture, list }: { lecture?: { title: string; content: string; onOpen: () => void }; list?: ReactNode; task: Task; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; practice?: Practice; flushPractice: React.MutableRefObject<(() => Promise<boolean>) | null>; onPassed?: () => void }) {
+function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, practice, flushPractice, onPassed, lecture, list, video }: { lecture?: { title: string; content: string; onOpen: () => void }; list?: ReactNode; video?: ReactNode; task: Task; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; practice?: Practice; flushPractice: React.MutableRefObject<(() => Promise<boolean>) | null>; onPassed?: () => void }) {
   const course = useCourse()
   const starter = task.starterCode || course.fallback
   // The code survives a reload or a re-login: a draft in this browser, per user and task, until the task is accepted.
@@ -916,10 +920,11 @@ function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, p
       restored={restored} onStartOver={startOver} onAccepted={onAccepted} hideHint={practiceRunning} practiceSave={practice ? { status: saveStatus, retry: () => void flush(), flush } : undefined} />
     <aside className="help">
       {!lecture && <h2 className="side-title">{tr(currentLocale(), 'Помощник', 'Assistant', 'المساعد')}</h2>}
+      {!lecture && video && <div className="help-video">{video}</div>}
       {lecture && <div className="help-tabs" role="group" aria-label={tr(currentLocale(), 'Справка', 'Aide', 'المساعدة')}>
         <button type="button" aria-pressed={side === 'lecture'} onClick={() => setSide('lecture')}>{lectureTab}</button>
         <button type="button" aria-pressed={side === 'chat'} onClick={() => setSide('chat')}>{chatTab}</button></div>}
-      {lecture && <div hidden={side !== 'lecture'}><LecturePanel title={lecture.title} content={lecture.content} onOpenPage={lecture.onOpen} /></div>}
+      {lecture && <div hidden={side !== 'lecture'}><LecturePanel title={lecture.title} content={lecture.content} onOpenPage={lecture.onOpen} video={video} /></div>}
       <div className="help-chat" hidden={side !== 'chat'}><Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} shown={side === 'chat'} /></div>
     </aside>
   </div>
@@ -1473,13 +1478,13 @@ function AchievementGrid({ items }: { items: ReturnType<typeof achievements> }) 
 
 const TEACHER_TABS = [
   { id: 'students', title: 'Студенты', short: 'Студенты' }, { id: 'progress', title: 'Прогресс', short: 'Прогресс' }, { id: 'pairs', title: 'Работа на паре', short: 'На паре' },
-  { id: 'board', title: 'К доске', short: 'К доске' }, { id: 'llm', title: 'Аналитика LLM', short: 'LLM' }, { id: 'settings', title: 'Настройки', short: 'Настройки' },
+  { id: 'board', title: 'К доске', short: 'К доске' }, { id: 'videos', title: 'Видеолекции', short: 'Видео' }, { id: 'llm', title: 'Аналитика LLM', short: 'LLM' }, { id: 'settings', title: 'Настройки', short: 'Настройки' },
 ] as const
 function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeStation: () => void }) {
   const [students, setStudents] = useState<Student[] | null>(null); const [selected, setSelected] = useState<Student | null>(null)
   const [globalLlm, setGlobalLlm] = useState<LlmStatus | null>(null)
   const [name, setName] = useState(''); const [login, setLogin] = useState(''); const [password, setPassword] = useState(''); const [group, setGroup] = useState(''); const [creating, setCreating] = useState(false)
-  const [view, setView] = useState<'students' | 'progress' | 'pairs' | 'board' | 'llm' | 'settings'>('students')
+  const [view, setView] = useState<'students' | 'progress' | 'pairs' | 'board' | 'videos' | 'llm' | 'settings'>('students')
   const toast = useToast()
   const [groupFilter, setGroupFilter] = useGroupFilter(students ? [...new Set(students.map(s => s.group).filter((g): g is string => !!g))] : null)
   const [tool, setTool] = useState<'new' | 'groups' | null>(null)
@@ -1539,10 +1544,11 @@ function TeacherPage({ request, onBecomeStation }: { request: Request; onBecomeS
   }, [])
   const configDisabled = globalLlm?.reason === 'DISABLED_BY_CONFIGURATION'
   const groupList = students ? groupCounts(students, s => s.group).groups.map(g => g.name) : null
-  const tabs = <><HeaderTabs tabs={TEACHER_TABS} active={view} onSelect={id => { if (id === 'progress') setProgressFocus(null); setView(id) }} />{view !== 'settings' && <GroupPicker groups={groupList} ungrouped={!!students?.some(s => !s.group)} slots={schedule.slots} current={schedule.current} />}</>
+  const tabs = <><HeaderTabs tabs={TEACHER_TABS} active={view} onSelect={id => { if (id === 'progress') setProgressFocus(null); setView(id) }} />{view !== 'settings' && view !== 'videos' && <GroupPicker groups={groupList} ungrouped={!!students?.some(s => !s.group)} slots={schedule.slots} current={schedule.current} />}</>
   if (view === 'progress') return <>{tabs}<ProgressAnalytics request={request} onOpenStudent={openStudent} focus={progressFocus} /></>
   if (view === 'pairs') return <>{tabs}<PairWork request={request} groups={groupList} current={schedule.current} /></>
   if (view === 'board') return <>{tabs}<BoardAdmin request={request} groups={groupList} onBecomeStation={onBecomeStation} /></>
+  if (view === 'videos') return <>{tabs}<VideoLecturesAdmin request={request} /></>
   if (view === 'llm') return <>{tabs}<LlmAnalytics request={request} /></>
   if (view === 'settings') return <>{tabs}<LlmSettingsView request={request} /><PracticeSettingsView request={request} /><DrawSettingsView request={request} /></>
   const counts = groupCounts(students ?? [], s => s.group)
