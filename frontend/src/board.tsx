@@ -833,16 +833,14 @@ function AttestationState({ member }: { member: BoardMember }) {
   return <>{uiText("аттестация")} {dayOnly(a.at)} · {a.grade ? <GradeChip grade={a.grade} small /> : uiText("без оценки")}</>
 }
 
-/** «Задания теста»: the kinds of items as chips and the total time. */
+/** «Задания теста»: the kinds of items as chips, each with its minutes and weight. */
 function KindPicker({ kinds, onToggle }: { kinds: BoardItemKind[]; onToggle: (kind: BoardItemKind) => void }) {
-  return <fieldset className="board-kind-table">
-    <legend>{uiText("Задания теста")}</legend>
-    <table className="data-table"><thead><tr><th className="text">{uiText("Формат")}</th><th>{uiText("Вес")}</th><th>{tr(currentLocale(), 'Минут', 'Minutes', 'دقائق')}</th></tr></thead>
-      <tbody>{KINDS.map(k => { const on = kinds.includes(k), last = on && kinds.length === 1
-        return <tr key={k} className={on ? '' : 'off'} title={last ? uiText("Нужно хотя бы одно задание") : undefined}>
-          <td className="text"><label><input type="checkbox" checked={on} disabled={last} onChange={() => onToggle(k)} />{kindLabel(k)}</label></td>
-          <td>{KIND[k].weight}</td><td>{KIND[k].minutes}</td></tr> })}</tbody></table>
-  </fieldset>
+  return <div className="board-kind-chips" role="group" aria-label={uiText("Задания теста")}>
+    {KINDS.map(k => { const on = kinds.includes(k), last = on && kinds.length === 1
+      return <label key={k} className="board-kind" title={last ? uiText("Нужно хотя бы одно задание") : undefined}>
+        <input type="checkbox" checked={on} disabled={last} onChange={() => onToggle(k)} />{kindLabel(k)}
+        <small>{tr(currentLocale(), `${KIND[k].minutes} мин, вес ${KIND[k].weight}`, `${KIND[k].minutes} min, coef. ${KIND[k].weight}`, `${KIND[k].minutes} دقائق، الوزن ${KIND[k].weight}`)}</small></label> })}
+  </div>
 }
 
 /** «Темы заданий»: one rule — from the minimum for today (the group's plan line) to the student's farthest topic. */
@@ -947,6 +945,8 @@ function BoardActions({ test, busy, onAct, onEdit }: { test: BoardTestSummary; b
   </div>
 }
 
+interface BoardTopic { code: string; title: string; blockNo?: number }
+
 /** Teacher: «К доске» — call a student to the board, follow the test live, read the checks and the LLM assessment, set the grade. */
 export function BoardAdmin({ request, groups, onBecomeStation }: { request: Request; groups: string[] | null; onBecomeStation: () => void }) {
   /** One group at a time: the teacher's choice in every tab, or one subgroup of a whole-group choice. */
@@ -971,7 +971,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
   const [topicRetry, setTopicRetry] = useState(0)
   const [planDate, setPlanDate] = useState(() => moscow(Date.now()).date)
   const [selectedTopics, setSelectedTopics] = useState<Set<string>>(() => new Set())
-  const [planTopics, setPlanTopics] = useState<{ topics: { code: string; title: string }[]; planTopics: string[] | null } | null>(null)
+  const [planTopics, setPlanTopics] = useState<{ topics: BoardTopic[]; planTopics: string[] | null } | null>(null)
   const [kinds, toggleKind] = useBoardKinds()
   const [format, setFormat] = useBoardFormat()
   const attest = format === 'ATTESTATION'
@@ -999,7 +999,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
     if (!query) return
     let alive = true
     setPlanTopics(null); setTopicsError(false)
-    api<{ topics: { code: string; title: string }[]; planTopics: string[] | null }>(`/admin/board/topics?${query}${planDate ? `&date=${encodeURIComponent(planDate)}` : ''}`)
+    api<{ topics: BoardTopic[]; planTopics: string[] | null }>(`/admin/board/topics?${query}${planDate ? `&date=${encodeURIComponent(planDate)}` : ''}`)
       .then(v => { if (alive) setPlanTopics(v) }, () => { if (alive) setTopicsError(true) })
     return () => { alive = false }
   }, [query, planDate, topicRetry])
@@ -1039,7 +1039,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
     const test = await request(() => post<BoardTestSummary>('/admin/board/call', callBody(member)))
     setBusy(null)
     if (!test) return
-    setReload(n => n + 1); open(test.id)
+    setReload(n => n + 1); setMemberId(member.userId)
     if (attest) { toast({ tone: 'info', icon: 'award', title: tr(currentLocale(), `Вызван на аттестацию: ${member.displayName}`, `Convoqué à l’évaluation : ${member.displayName}`, `تم استدعاء ${member.displayName} للامتحان`), text: uiText("Пусть нажмёт «Начать аттестацию» в своём аккаунте") }); return }
     toast({ tone: 'info', icon: 'flag', title: tr(currentLocale(), `Вызван к доске: ${member.displayName}`, `Convoqué au tableau : ${member.displayName}`, `تم استدعاء ${member.displayName} للسبورة`), text: overview?.settings?.studentStart
       ? tr(currentLocale(), "Пусть нажмёт «Начать тест» на компьютере у доски или в своём аккаунте — вызов действует 5 минут", "Demandez-lui de lancer le test au tableau ou dans son compte : la convocation dure 5 minutes.", "خليه يبدأ الاختبار في كمبيوتر السبورة أو حسابه — الاستدعاء صالح ٥ دقائق.")
@@ -1088,7 +1088,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
       toast({ tone: 'info', icon: 'x', title: uiText("Удалено"), text: test.displayName }); return
     }
     const view = result as BoardAdminTest
-    if (action === 'recall' && view?.id) { open(view.id); toast({ tone: 'info', icon: 'flag', title: tr(currentLocale(), `Снова вызван: ${test.displayName}`, `Convoqué à nouveau : ${test.displayName}`, `تم استدعاء ${test.displayName} تاني`), text: uiText("Новый вызов на 5 минут") }); return }
+    if (action === 'recall' && view?.id) { if (openId !== null) open(view.id); toast({ tone: 'info', icon: 'flag', title: tr(currentLocale(), `Снова вызван: ${test.displayName}`, `Convoqué à nouveau : ${test.displayName}`, `تم استدعاء ${test.displayName} تاني`), text: uiText("Новый вызов на 5 минут") }); return }
     if (view?.id === openId) detailUpdate.current?.(view)
     if (action === 'extend') toast({ tone: 'info', icon: 'clock', title: uiText("+1 минута"), text: test.displayName })
   }, [request, openId, toast]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1110,7 +1110,9 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
 
   const present = overview?.members.filter(m => m.present).length ?? 0
   const pace = overview?.pace ?? null
-  const active = overview?.active ?? []
+  // Calls and running tests first, then those waiting for a grade.
+  const activeRank = (x: BoardTestSummary) => live(x) ? 0 : x.status === 'FINISHED' && !x.finalGrade ? 1 : 2
+  const active = [...overview?.active ?? []].sort((a, b) => activeRank(a) - activeRank(b))
   const chosenMember = members?.find(m => m.userId === memberId) ?? members?.find(m => m.userId === overview?.suggested) ?? members?.[0] ?? null
   if (openId !== null) return <section className="analytics board-admin">
     <BoardTestDetail key={openId} id={openId} request={request} busy={busy} onAct={act} onEdit={editCall} onClose={() => { setOpenId(null); top() }} register={register} onSaved={() => setReload(n => n + 1)} />
@@ -1125,11 +1127,23 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
   </section>
 
   const sources = [
-    ['auto', t('По уровню студента', 'Niveau de l’étudiant', 'حسب مستوى الطالب'), <RangeNote key="range" pace={pace} loaded={!!overview} />],
-    ['date', t('По дате', 'Par date', 'حسب التاريخ'), t('темы, которые по плану прошли к выбранному дню', 'les notions prévues jusqu’au jour choisi', 'المواضيع المخططة لحد اليوم المختار')],
-    ['topics', t('По темам', 'Par thème', 'حسب المواضيع'), t('отметить темы самому', 'cocher les thèmes soi-même', 'اختار المواضيع بنفسك')],
-    ['bank', t('Из банка', 'Dans la banque', 'من بنك التمارين'), t('найти и посмотреть одну задачу', 'trouver et lire un exercice', 'ابحث عن تمرين واطلع عليه')],
+    ['auto', t('По уровню', 'Selon le niveau', 'حسب المستوى')],
+    ['date', t('По дате', 'Par date', 'حسب التاريخ')],
+    ['topics', t('По темам', 'Par thème', 'حسب المواضيع')],
+    ['bank', t('Из банка', 'Dans la banque', 'من بنك التمارين')],
   ] as const
+  const topicQuery = topicFilter.trim().toLocaleLowerCase()
+  const topicBlocks = [...new Set(planTopics?.topics.map(x => x.blockNo ?? 0))].map(no => {
+    const all = planTopics!.topics.filter(x => (x.blockNo ?? 0) === no)
+    return { no, all, shown: all.filter(x => x.title.toLocaleLowerCase().includes(topicQuery)) }
+  }).filter(block => block.shown.length)
+  const toggleTopics = (codes: string[], on: boolean) => setSelectedTopics(old => { const next = new Set(old); codes.forEach(code => on ? next.add(code) : next.delete(code)); return next })
+  const pickedTitles = planTopics?.topics.filter(x => selectedTopics.has(x.code)).map(x => x.title) ?? []
+  /** What the call takes, in a few words beside the button; until it can be made — what is missing. */
+  const callNote = source === 'bank' ? bankTask ? t(`задача «${bankTask.title}»`, `exercice « ${bankTask.title} »`, `التمرين «${bankTask.title}»`) : t('Выбери задачу из банка.', 'Choisis un exercice dans la banque.', 'اختار تمرين من البنك.')
+    : source === 'topics' ? pickedTitles.length ? t('темы: ', 'thèmes : ', 'المواضيع: ') + pickedTitles.slice(0, 2).join(', ') + (pickedTitles.length > 2 ? t(` и ещё ${pickedTitles.length - 2}`, ` et ${pickedTitles.length - 2} de plus`, ` و${pickedTitles.length - 2} كمان`) : '') : t('Отметь хотя бы одну тему.', 'Coche au moins un thème.', 'علّم موضوع واحد على الأقل.')
+    : source === 'date' ? ready ? t(`темы плана на ${shortDay(dayNumber(planDate))}`, `thèmes prévus au ${shortDay(dayNumber(planDate))}`, `مواضيع الخطة في ${shortDay(dayNumber(planDate))}`) : t('Выбери дату, на которую есть план.', 'Choisis une date couverte par le plan.', 'اختار تاريخ عنده خطة.')
+    : t('по уровню студента', 'selon le niveau de l’étudiant', 'حسب مستوى الطالب')
   const activeList = <ul className="board-active-list">{active.map(x => <li key={x.id}>
     <div className="board-active-head">
       <button type="button" className="row-link" onClick={() => open(x.id)}>{x.displayName}</button>
@@ -1145,8 +1159,6 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
       </span>
     </div>
   </li>)}</ul>
-  const nowPanel = <section className="board-now"><h2 className="card-title">{t('Сейчас', 'En ce moment', 'الآن')}</h2>
-    {!overview ? <p className="muted">{uiText("Загружаем…")}</p> : active.length ? activeList : <p className="muted small">{t('Никто не вызван.', 'Personne n’est convoqué.', 'ما في زول مستدعى.')}</p>}</section>
   const activeChosen = chosenMember && activeOf(chosenMember.userId)
 
   return <section className="analytics board-admin">
@@ -1165,11 +1177,12 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
       </div>
     </header>
     <div className="desk board-call-desk">
-      <div className="desk-side">
-        {!attest && nowPanel}
-        <section>
-          <h2 className="card-title">{attest ? t('Кого вызвать на аттестацию', 'Qui convoquer à l’évaluation', 'منو للامتحان') : t('Кого вызвать', 'Qui convoquer', 'منو تستدعي')}{overview && <span className="muted small">{uiText("на месте")} {present} {uiText("из")} {overview.members.length}</span>}</h2>
+      <section className="board-call-col" aria-labelledby="board-call-who">
+        <div className="board-call-head">
+          <h2 id="board-call-who" className="card-title">{t('Кого', 'Qui', 'منو')}{overview && <span className="muted small">{uiText("на месте")} {present} {uiText("из")} {overview.members.length}</span>}</h2>
           {!!members && members.length > 5 && <input className="board-member-filter" type="search" aria-label={t('Найти студента', 'Rechercher un étudiant', 'بحث عن طالب')} placeholder={t('Имя или логин студента', 'Nom ou identifiant', 'الاسم أو اسم المستخدم')} value={memberFilter} onChange={e => setMemberFilter(e.target.value)} />}
+        </div>
+        <div className="board-call-scroll board-call-members">
           {!members ? <p className="muted">{uiText("Загружаем…")}</p> : !members.length ? <p className="muted">{uiText("В группе нет участников курса")} {language ? courseTitle(language) : ''}.</p>
             : !visibleMembers?.length ? <p className="muted">{t('Студенты не найдены', 'Aucun étudiant trouvé', 'لم يتم العثور على طلاب')}</p>
             : <ul className="board-member-list">{visibleMembers.map(m => {
@@ -1181,71 +1194,85 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
                   <span className={`presence ${m.present ? 'on' : ''}`} title={m.present ? uiText("На месте: занимается сейчас или был активен последний час") : uiText("Не активен последний час")}><span className="sr-only">{m.present ? uiText("на месте") : uiText("не на месте")}</span></span>
                   <span className="board-member-meta">
                     <b>{m.displayName}{suggested && <span className="suggest-tag">{uiText("предлагаем")}</span>}</b>
-                <small>{attest ? <AttestationState member={m} /> : m.lastTestAt ? tr(currentLocale(), `у доски ${dayOnly(m.lastTestAt)} · ${m.tests} ${plural(m.tests, 'раз', 'раза', 'раз')}`, `au tableau ${dayOnly(m.lastTestAt)} · ${m.tests} fois`, `عند السبورة ${dayOnly(m.lastTestAt)} · ${m.tests} مرة`) : uiText("ещё не был у доски")}
-                  {m.status === 'DONE' ? <> · <span className="board-lag ok">{uiText("курс закрыт")}</span></>
-                    : m.lag != null && <> · <span className={`board-lag ${m.status === 'BEHIND' ? 'bad' : m.status === 'BORDERLINE' ? 'warn' : 'ok'}`} title={uiText("План к сегодня минус пройдено, как в «Прогрессе»")}>{lagText(m.lag)}</span></>}
-                  {m.farthest && <> {uiText("· до «")}{m.farthest}»</>}</small>
+                    <small>{attest ? <AttestationState member={m} /> : m.lastTestAt ? tr(currentLocale(), `у доски ${dayOnly(m.lastTestAt)} · ${m.tests} ${plural(m.tests, 'раз', 'раза', 'раз')}`, `au tableau ${dayOnly(m.lastTestAt)} · ${m.tests} fois`, `عند السبورة ${dayOnly(m.lastTestAt)} · ${m.tests} مرة`) : uiText("ещё не был у доски")}
+                      {m.status === 'DONE' ? <> · <span className="board-lag ok">{uiText("курс закрыт")}</span></>
+                        : m.lag != null && <> · <span className={`board-lag ${m.status === 'BEHIND' ? 'bad' : m.status === 'BORDERLINE' ? 'warn' : 'ok'}`} title={uiText("План к сегодня минус пройдено, как в «Прогрессе»")}>{lagText(m.lag)}</span></>}</small>
+                    {m.farthest && <small className="board-member-topic" title={m.farthest}>{m.farthest}</small>}
                   </span>
                 </label>
                 {running ? <button type="button" className="row-link board-member-state" onClick={() => open(running.id)}><BoardStatusTag status={running.status} /></button>
                   : !attest && m.lastGrade && <span title={uiText("Последняя оценка у доски")}><GradeChip grade={m.lastGrade} small /></span>}
               </li>
             })}</ul>}
-        </section>
-      </div>
-      <div className="desk-main">
-        {attest ? <>
-          <section className="board-setup">
-            <h2 className="title">{t('Новая аттестация', 'Nouvelle évaluation', 'امتحان جديد')}</h2>
+        </div>
+      </section>
+      <section className="board-call-col" aria-labelledby="board-call-what">
+        <div className="board-call-head">
+          <h2 id="board-call-what" className="card-title">{attest ? uiText("Аттестация") : t('Что', 'Quoi', 'شنو')}</h2>
+          {!attest && <div className="period board-source" role="group" aria-label={t('Откуда задания', 'Source des exercices', 'مصدر التمارين')}>
+            {sources.map(([key, label]) => <button key={key} type="button" className={source === key ? 'active' : ''} aria-pressed={source === key} onClick={() => setSource(key)}>{label}</button>)}
+          </div>}
+        </div>
+        <div className="board-call-scroll board-setup">
+          {attest ? <>
             <div className="board-attest-form">
               {overview && <AttestationVariantSelect value={overview.settings?.attestationVariant ?? null} variants={overview.settings?.attestationVariants ?? []} onSave={saveVariant} />}
               <MinutesInput legend="" value={minutesValue} onChange={setMinutes} />
             </div>
             <AttestationNote pace={pace} pool={overview?.attestation ?? null} loaded={!!overview} />
-            <div className="board-call-row">
-              <button type="button" className="primary big" disabled={!chosen.length || minutes === null || busy === 'call:picked'} onClick={() => callPicked(chosen)}>
-                {busy === 'call:picked' ? <span className="spinner" aria-hidden="true" /> : <Icon name="award" size={18} />}{uiText("Вызвать на аттестацию (")}{chosen.length})</button>
-              {chosen.length > 0 ? <button type="button" className="ghost small-button" disabled={busy === 'call:picked'} onClick={() => setPicked(new Set())}>{uiText("Снять отметки")}</button>
-                : <span className="muted small">{t('Отметь студентов в списке.', 'Coche des étudiants dans la liste.', 'علّم الطلاب في القائمة.')}</span>}
-            </div>
-            {callError && <p className="form-error" role="alert">{callError}</p>}
             <p className="muted small">{t('Каждый решает одну задачу за своим компьютером. Урок и помощник на это время закрыты.', 'Chacun résout un exercice sur son ordinateur. La leçon et l’assistant sont fermés pendant ce temps.', 'كل واحد بيحل تمرين واحد في كمبيوتره. الدرس والمساعد مقفولين في الوقت ده.')}</p>
-          </section>
-          {nowPanel}
-        </> : chosenMember ? <section className="board-setup">
-          <div><h2 className="display small">{t('Вызвать', 'Convoquer', 'استدعي')}: {chosenMember.displayName}</h2>
-            <p className="muted">{chosenMember.lastTestAt ? tr(currentLocale(), `у доски был ${chosenMember.tests} ${plural(chosenMember.tests, 'раз', 'раза', 'раз')}, последний — ${dayOnly(chosenMember.lastTestAt)}`, `${chosenMember.tests} fois au tableau, la dernière le ${dayOnly(chosenMember.lastTestAt)}`, `عند السبورة ${chosenMember.tests} مرة، آخرها ${dayOnly(chosenMember.lastTestAt)}`) : uiText("ещё не был у доски")}
-              {chosenMember.farthest && <> {uiText("· до «")}{chosenMember.farthest}»</>}</p></div>
-          <fieldset className="board-sources"><legend>{t('Откуда задания', 'Source des exercices', 'مصدر التمارين')}</legend>
-            {sources.map(([key, label, note]) => <label key={key}><input type="radio" name="board-source" checked={source === key} onChange={() => setSource(key)} /><b>{label}</b><span className="muted">{note}</span></label>)}
-          </fieldset>
-          {source === 'bank' && language && <BoardTaskBank key={query} language={language} selected={bankTask} onSelect={setBankTask} />}
-          {topicsError && (source === 'date' || source === 'topics') && <p role="alert">{t('Не удалось загрузить темы.', 'Impossible de charger les thèmes.', 'تعذّر تحميل المواضيع.')} <button type="button" className="ghost small-button" onClick={() => setTopicRetry(n => n + 1)}>{uiText("Повторить")}</button></p>}
-          {source === 'date' && <div className="board-source-panel"><label>{t('Дата занятия', 'Date du cours', 'تاريخ الحصة')}
-            <input type="date" value={planDate} onChange={e => { setPlanTopics(null); setPlanDate(e.target.value) }} /></label>
-            {planDate && !topicsError && (planTopics?.planTopics ? <details><summary>{t('Темы плана', 'Thèmes prévus', 'مواضيع الخطة')} · {planTopics.planTopics.length}</summary>
-              <ol>{planTopics.topics.filter(topic => planTopics.planTopics?.includes(topic.code)).map(topic => <li key={topic.code}>{topic.title}</li>)}</ol></details>
-              : <p role="status">{planTopics ? t('Для группы нет календарного плана', 'Aucun calendrier pour ce groupe', 'لا توجد خطة لهذه المجموعة') : uiText('Загружаем…')}</p>)}
-          </div>}
-          {source === 'topics' && <div className="board-source-panel">
-            <label>{t('Темы ответа', 'Thèmes à préparer', 'مواضيع الإجابة')} · {selectedTopics.size}
-              <input type="search" value={topicFilter} placeholder={t('Найти тему', 'Rechercher un thème', 'بحث عن موضوع')} onChange={e => setTopicFilter(e.target.value)} /></label>
-            <div className="board-topic-options">{planTopics?.topics.filter(topic => topic.title.toLocaleLowerCase().includes(topicFilter.trim().toLocaleLowerCase())).map(topic =>
-              <label key={topic.code}><input type="checkbox" checked={selectedTopics.has(topic.code)} onChange={() => setSelectedTopics(old => { const next = new Set(old); if (!next.delete(topic.code)) next.add(topic.code); return next })} />{topic.title}</label>)}
-              {!planTopics && !topicsError && <span>{uiText('Загружаем…')}</span>}
-              {planTopics && !planTopics.topics.some(topic => topic.title.toLocaleLowerCase().includes(topicFilter.trim().toLocaleLowerCase())) && <span>{t('Темы не найдены', 'Aucun thème trouvé', 'لم يتم العثور على مواضيع')}</span>}
-            </div></div>}
-          {source !== 'bank' && <KindPicker kinds={kinds} onToggle={toggleKind} />}
-          <div className="board-call-row">
-            {activeChosen ? <button type="button" className="primary big" onClick={() => open(activeChosen.id)}>{t('Открыть идущий тест', 'Ouvrir le test en cours', 'افتح الاختبار الجاري')}</button>
-              : <button type="button" className="primary big" disabled={busy === `call:${chosenMember.userId}` || !ready} onClick={() => call(chosenMember)}>
-                {busy === `call:${chosenMember.userId}` ? <span className="spinner" aria-hidden="true" /> : <Icon name="flag" size={18} />}{t('Вызвать к доске', 'Convoquer au tableau', 'استدعي للسبورة')}</button>}
-            {source !== 'bank' ? <span className="muted">{kinds.length} {tr(currentLocale(), plural(kinds.length, 'задание', 'задания', 'заданий'), kinds.length === 1 ? 'exercice' : 'exercices', 'تمرين')}, <b>{minutesText(minutesOf(kinds))}</b> {t('на всё', 'au total', 'للكل')}</span>
-              : !bankTask && <span className="muted">{t('Выбери задачу из банка.', 'Choisis un exercice dans la banque.', 'اختار تمرين من البنك.')}</span>}
-          </div>
-          <p className="muted small">{t('Имя появится на компьютере у доски. Время пойдёт, когда студент нажмёт «Начать тест».', 'Le nom s’affichera sur l’ordinateur du tableau. Le temps démarre quand l’étudiant lance le test.', 'الاسم حيظهر في كمبيوتر السبورة. الوقت بيبدأ لما الطالب يضغط «ابدأ الاختبار».')}</p>
-        </section> : <p className="muted">{uiText("Загружаем…")}</p>}
-      </div>
+          </> : <>
+            {source !== 'bank' && <KindPicker kinds={kinds} onToggle={toggleKind} />}
+            {source === 'auto' && overview && <p className="muted small">{t('Темы: ', 'Notions : ', 'المواضيع: ')}<RangeNote pace={pace} loaded /></p>}
+            {source === 'bank' && language && <BoardTaskBank key={query} language={language} selected={bankTask} onSelect={setBankTask} />}
+            {topicsError && (source === 'date' || source === 'topics') && <p role="alert">{t('Не удалось загрузить темы.', 'Impossible de charger les thèmes.', 'تعذّر تحميل المواضيع.')} <button type="button" className="ghost small-button" onClick={() => setTopicRetry(n => n + 1)}>{uiText("Повторить")}</button></p>}
+            {source === 'date' && <>
+              <label className="board-call-date">{t('Дата занятия', 'Date du cours', 'تاريخ الحصة')}
+                <input type="date" value={planDate} onChange={e => { setPlanTopics(null); setPlanDate(e.target.value) }} /></label>
+              {planDate && !topicsError && (planTopics?.planTopics ? <div><h3>{t('Темы плана', 'Thèmes prévus', 'مواضيع الخطة')} · {planTopics.planTopics.length}</h3>
+                <ol className="board-plan-topics">{planTopics.topics.filter(topic => planTopics.planTopics?.includes(topic.code)).map(topic => <li key={topic.code}>{topic.title}</li>)}</ol></div>
+                : <p role="status">{planTopics ? t('Для группы нет календарного плана', 'Aucun calendrier pour ce groupe', 'لا توجد خطة لهذه المجموعة') : uiText('Загружаем…')}</p>)}
+            </>}
+            {source === 'topics' && <>
+              <div className="board-topic-tools">
+                <input type="search" value={topicFilter} aria-label={t('Найти тему', 'Rechercher un thème', 'بحث عن موضوع')} placeholder={t('Найти тему', 'Rechercher un thème', 'بحث عن موضوع')} onChange={e => setTopicFilter(e.target.value)} />
+                <span>{t('Отмечено', 'Cochés', 'المختار')}: <b className="tabular">{selectedTopics.size}</b></span>
+                {selectedTopics.size > 0 && <button type="button" className="row-link" onClick={() => setSelectedTopics(new Set())}>{t('Снять все', 'Tout décocher', 'شيل الكل')}</button>}
+              </div>
+              <div className="board-topic-blocks">{topicBlocks.map(block => { const codes = block.all.map(x => x.code), every = codes.every(code => selectedTopics.has(code))
+                return <div key={block.no} role="group" aria-labelledby={`board-block-${block.no}`}>
+                  <h3><span id={`board-block-${block.no}`}>{t(`Блок ${block.no}`, `Bloc ${block.no}`, `القسم ${block.no}`)}</span>
+                    <button type="button" className="row-link" aria-label={t(`${every ? 'Снять' : 'Отметить'} блок ${block.no}`, `${every ? 'Décocher' : 'Cocher'} le bloc ${block.no}`, `${every ? 'شيل' : 'علّم'} القسم ${block.no}`)} onClick={() => toggleTopics(codes, !every)}>{every ? t('снять блок', 'tout décocher', 'شيل القسم') : t('весь блок', 'tout le bloc', 'كل القسم')}</button></h3>
+                  {block.shown.map(topic => <label key={topic.code}><input type="checkbox" checked={selectedTopics.has(topic.code)} onChange={() => toggleTopics([topic.code], !selectedTopics.has(topic.code))} />{topic.title}</label>)}
+                </div> })}
+              </div>
+              {!planTopics && !topicsError && <p className="muted">{uiText('Загружаем…')}</p>}
+              {planTopics && !topicBlocks.length && <p className="muted">{t('Темы не найдены', 'Aucun thème trouvé', 'لم يتم العثور على مواضيع')}</p>}
+            </>}
+          </>}
+        </div>
+      </section>
+      <section className="board-call-col" aria-labelledby="board-call-now">
+        <div className="board-call-head"><h2 id="board-call-now" className="card-title">{t('Сейчас', 'En ce moment', 'الآن')}</h2></div>
+        <div className="board-call-scroll">
+          {!overview ? <p className="muted">{uiText("Загружаем…")}</p> : active.length ? activeList : <p className="muted small">{t('Никто не вызван.', 'Personne n’est convoqué.', 'ما في زول مستدعى.')}</p>}
+        </div>
+      </section>
+    </div>
+    <div className="board-call-bar">
+      {attest ? <>
+        <span>{chosen.length ? <>{t('Отмечено студентов', 'Étudiants cochés', 'الطلاب المختارين')}: <b className="tabular">{chosen.length}</b></> : t('Отметь студентов в списке', 'Coche des étudiants dans la liste', 'علّم الطلاب في القائمة')}{minutes !== null && <> · {minutesText(minutes)}</>}</span>
+        {chosen.length > 0 && <button type="button" className="row-link" disabled={busy === 'call:picked'} onClick={() => setPicked(new Set())}>{uiText("Снять отметки")}</button>}
+        <button type="button" className="primary big" disabled={!chosen.length || minutes === null || busy === 'call:picked'} onClick={() => callPicked(chosen)}>
+          {busy === 'call:picked' ? <span className="spinner" aria-hidden="true" /> : <Icon name="award" size={18} />}{uiText("Вызвать на аттестацию (")}{chosen.length})</button>
+        {callError && <p className="form-error" role="alert">{callError}</p>}
+      </> : chosenMember ? <>
+        <b className="board-call-name">{chosenMember.displayName}</b>
+        <span className="board-call-note">{activeChosen ? <BoardStatusTag status={activeChosen.status} /> : <>{callNote}{source !== 'bank' && ready && <> · {kinds.length} {tr(currentLocale(), plural(kinds.length, 'задание', 'задания', 'заданий'), kinds.length === 1 ? 'exercice' : 'exercices', 'تمرين')}, <b>{minutesText(minutesOf(kinds))}</b></>}</>}</span>
+        {activeChosen ? <button type="button" className="primary big" onClick={() => open(activeChosen.id)}>{t('Открыть идущий тест', 'Ouvrir le test en cours', 'افتح الاختبار الجاري')}</button>
+          : <button type="button" className="primary big" disabled={busy === `call:${chosenMember.userId}` || !ready} onClick={() => call(chosenMember)}>
+            {busy === `call:${chosenMember.userId}` ? <span className="spinner" aria-hidden="true" /> : <Icon name="flag" size={18} />}{t('Вызвать к доске', 'Convoquer au tableau', 'استدعي للسبورة')}</button>}
+      </> : <span className="muted">{members ? t('Вызывать некого.', 'Personne à convoquer.', 'ما في زول تستدعيه.') : uiText("Загружаем…")}</span>}
     </div>
   </section>
 }

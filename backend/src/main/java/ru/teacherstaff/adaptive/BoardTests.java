@@ -1107,7 +1107,7 @@ class BoardTests implements DisposableBean {
         Language lang = course(name, language);
         LocalDate day = parseSelectionDate(date);
         var plan = pacePlan(name, lang, day == null ? ProgressAnalytics.day(now()) : day);
-        var topics = db.queryForList("select code,title from skills where language=? order by block_no,sort_order,code", lang.name());
+        var topics = db.queryForList("select code,title,block_no blockNo from skills where language=? order by block_no,sort_order,code", lang.name());
         return obj("topics", topics, "planTopics", plan == null ? null : plan.topics());
     }
 

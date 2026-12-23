@@ -305,3 +305,7 @@ The owner's idea: the group shares one editor and passes the right to write down
 - 2026-12-23 the assistant's chat is always visible in a lesson (owner: «Нужно вернуть чат с помощником плюс к кнопке помощи»):
   on a wide screen the lecture stands above and folds, the chat with its text box and «Попросить помощь» is below it; behind a tab
   it looked removed. On a phone — the tabs «Задача», «Лекция», «Помощник».
+- 2026-12-23 «К доске», the call screen in three columns (owner chose variant 2 of three mockups): whom — what — what is going on
+  now, each scrolls on its own, the call button with a summary of the call is always in sight at the bottom. After a call the screen
+  stays, the test opens by a button. Topics are grouped by course blocks and a block is ticked at once; a bank task is chosen by a
+  click and shows its statement.
