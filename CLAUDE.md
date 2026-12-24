@@ -71,7 +71,8 @@ Checking code needs Piston; locally use the production Piston through an SSH tun
 - Video lectures (`VideoLectures`, V62): a video is linked to topics; the student is offered it beside the lecture when the
   current task's topic matches (optional, never moves progress, not in board tests/attestations/practice); files in
   `APP_VIDEO_DIR` (default `videos` beside the database), served with Range to signed-in users; teacher tab «Видеолекции» with
-  upload and views by group; bulk upload `tools/videos/upload_videos.py`.
+  upload and views by group; bulk upload `tools/videos/upload_videos.py` (by slug, mapping in
+  `tools/videos/videos.json`, overview video of a block first), from the owner's Mac `tools/videos/deploy_videos.sh`.
 - Teacher analytics «Прогресс» and the session forecast; students see only their own data — never medians, rankings or other students.
 - Grades: individual tests at the board («К доске», `BoardTests`): the teacher calls a student from his laptop, the
   student takes a timed test on the classroom PC (projected) with the items the teacher chose: «Собери программу»,
