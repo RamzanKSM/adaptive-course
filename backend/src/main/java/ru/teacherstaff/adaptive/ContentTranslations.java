@@ -22,6 +22,11 @@ final class ContentTranslations {
             1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(128),
             BackgroundThreads.named("translation-item-warm"), new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
 
+    private static final long WAIT_SECONDS = 8;
+    private static final java.util.concurrent.ThreadPoolExecutor REQUEST_TRANSLATOR = new java.util.concurrent.ThreadPoolExecutor(
+            4, 4, 0, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(64),
+            BackgroundThreads.named("translation-request"), new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+
     private static boolean acquire() {
         if (!QUEUED.tryAcquire()) return false;
         try {
@@ -53,26 +58,49 @@ final class ContentTranslations {
         String hash = Hashing.sha256(source + "\u0000" + String.join("\u0000", canonicalLiterals));
         var rows = db.queryForList("select translated_text from content_translations where source_hash=? and locale=? and kind=?", String.class, hash, locale, kind);
         if (!rows.isEmpty()) return rows.getFirst();
-        if (tutor instanceof CodexAppServerTutor codex && acquire()) {
+        if (tutor instanceof CodexAppServerTutor codex) {
+            // The page waits a few seconds at most: translations go one at a time, and a lesson opened in French could
+            // wait minutes behind other texts. Past the wait the student gets the Russian text now and the translation
+            // goes on in the background into the cache, for the next time.
+            var result = new java.util.concurrent.CompletableFuture<String>();
             try {
-                var afterWait = db.queryForList("select translated_text from content_translations where source_hash=? and locale=? and kind=?", String.class, hash, locale, kind);
-                if (!afterWait.isEmpty()) return afterWait.getFirst();
-                var protectedText = UiTranslationsController.protect(source, canonicalLiterals);
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    var answer = codex.translateText(java.util.List.of(protectedText.text()), locale);
-                    String translated = UiTranslationsController.restore(protectedText, answer.getFirst());
-                    if (translated != null) {
-                        db.update("insert into content_translations(source_hash,locale,kind,translated_text) values(?,?,?,?) on conflict do nothing", hash, locale, kind, translated);
-                        return translated;
-                    }
-                    log.warn("Invalid translation placeholders locale={} sourceHash={} attempt={}", locale, hash, attempt + 1);
-                }
-            } catch (RuntimeException e) {
-                log.warn("Content translation failed locale={} sourceHash={}", locale, hash);
-            } finally { release(); }
+                REQUEST_TRANSLATOR.execute(() -> {
+                    try { result.complete(translateAndStore(codex, source, locale, kind, hash, canonicalLiterals)); }
+                    catch (Throwable t) { result.complete(null); }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException e) { result.complete(null); }
+            try {
+                String translated = result.get(WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+                if (translated != null) return translated;
+            } catch (java.util.concurrent.TimeoutException e) {
+                log.info("Content translation still running after {} s locale={} sourceHash={}: Russian text for now", WAIT_SECONDS, locale, hash);
+                return source;
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            catch (java.util.concurrent.ExecutionException ignored) { /* counted as a fallback below */ }
         }
         log.warn("Content translation fallback locale={} sourceHash={} total={}", locale, hash, FALLBACKS.incrementAndGet());
         return source;
+    }
+    /** One translation through Codex, stored in the cache; null when the queue is full, the model failed or placeholders broke. */
+    private String translateAndStore(CodexAppServerTutor codex, String source, String locale, String kind, String hash, java.util.List<String> canonicalLiterals) {
+        if (!acquire()) return null;
+        try {
+            var afterWait = db.queryForList("select translated_text from content_translations where source_hash=? and locale=? and kind=?", String.class, hash, locale, kind);
+            if (!afterWait.isEmpty()) return afterWait.getFirst();
+            var protectedText = UiTranslationsController.protect(source, canonicalLiterals);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var answer = codex.translateText(java.util.List.of(protectedText.text()), locale);
+                String translated = UiTranslationsController.restore(protectedText, answer.getFirst());
+                if (translated != null) {
+                    db.update("insert into content_translations(source_hash,locale,kind,translated_text) values(?,?,?,?) on conflict do nothing", hash, locale, kind, translated);
+                    return translated;
+                }
+                log.warn("Invalid translation placeholders locale={} sourceHash={} attempt={}", locale, hash, attempt + 1);
+            }
+        } catch (RuntimeException e) {
+            log.warn("Content translation failed locale={} sourceHash={}", locale, hash);
+        } finally { release(); }
+        return null;
     }
     String taskStatement(String source, Object taskId) {
         if (source == null || taskId == null || "ru".equals(locale(LocaleContextHolder.getLocale()))) return source;
