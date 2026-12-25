@@ -2012,6 +2012,20 @@ class BoardTests implements DisposableBean {
     }
 
     /**
+     * POST /api/admin/board/tests/{id}/release: the student's computer froze or lost its storage — the running test is no
+     * longer tied to that browser; the next browser of the student continues it with the saved answers. Not for a station's test.
+     */
+    Map<String, Object> releaseDevice(long id) {
+        settle();
+        var t = load(id);
+        if (!"STARTED".equals(t.get("status"))) throw new ApiError("BOARD_TEST_NOT_RUNNING", "Тест сейчас не идёт");
+        if (t.get("station_id") != null) throw new ApiError("BOARD_TEST_AT_STATION", "Тест идёт на компьютере у доски");
+        db.update("update board_tests set device=null where id=? and status='STARTED'", id);
+        log.info("Board test {}: device released", id);
+        return adminView(load(id));
+    }
+
+    /**
      * POST /api/admin/board/tests/{id}/extend: more time for a call (an expired one comes back) or for a running test.
      */
     Map<String, Object> extend(long id, Map<String, Object> body) {

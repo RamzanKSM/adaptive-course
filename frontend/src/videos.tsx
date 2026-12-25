@@ -264,7 +264,7 @@ function VideoDetails({ request, video, skills, storage, onChange, onDeleted }: 
   }
   async function dropSubtitles() { const updated = await request(() => remove<AdminVideo>(`/admin/videos/${video.id}/subtitles`)); if (updated) onChange(updated) }
   async function drop() {
-    if (!window.confirm(t(`Удалить ролик «${video.title}» вместе с файлом и статистикой просмотров? Это нельзя отменить. Чтобы просто убрать его у студентов, нажми «Скрыть».`, `Supprimer « ${video.title} » avec le fichier et les statistiques ? C’est définitif. Pour la retirer aux étudiants, choisis « Masquer ».`, `تمسح «${video.title}» مع الملف والإحصائيات؟ ما بتقدر ترجعه. عشان تخفيه بس من الطلاب، اختار «إخفاء».`))) return
+    if (!window.confirm(t(`Удалить ролик «${video.title}» вместе с файлом и статистикой просмотров? Это нельзя отменить. Чтобы просто убрать его у студентов, нажми «Скрыть от студентов».`, `Supprimer « ${video.title} » avec le fichier et les statistiques ? C’est définitif. Pour la retirer aux étudiants, choisis « Masquer ».`, `تمسح «${video.title}» مع الملف والإحصائيات؟ ما بتقدر ترجعه. عشان تخفيه بس من الطلاب، اختار «إخفاء».`))) return
     setBusy(true); const done = await request(() => remove(`/admin/videos/${video.id}`)); setBusy(false)
     if (done) onDeleted()
   }

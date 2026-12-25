@@ -123,7 +123,8 @@ export function ProgressAnalytics({ request, onOpenStudent, focus }: { request: 
   const [showOthers, setShowOthers] = useState(false)
   const [view, setView] = useState<View>({ metric: 'skills', scale: 'level', axis: 'dates', diagnostic: true })
   const [selectedId, setSelectedId] = useState<Id | null>(null)
-  const [group, setGroup] = useGroupFilter(report ? [...new Set(report.students.map(s => s.group).filter((g): g is string => !!g))] : null)
+  // The chosen group stays chosen even when nobody of it is in this report (an empty page for it, not every group's numbers under its name).
+  const [group, setGroup] = useGroupFilter(null)
   const toast = useToast()
   /** The student from `focus` and the courses already looked at for them. */
   const [pending, setPending] = useState<{ id: Id; tried: CourseLanguage[] } | null>(null)

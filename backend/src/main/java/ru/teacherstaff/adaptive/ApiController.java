@@ -1475,6 +1475,18 @@ public class ApiController {
         if (to != null) db.update("update or ignore schedule_slot_groups set group_name=? where group_name=?", to, from);
         db.update("delete from schedule_slot_groups where group_name=?", from);
         db.update("delete from schedule_slots where not exists(select 1 from schedule_slot_groups g where g.slot_id=schedule_slots.id)");
+        // The group's history follows a rename too (pairs, their journal, board tests): otherwise the old pairs are
+        // listed under a group that no longer exists and the renamed group's journal is empty. A removed group keeps its history.
+        if (to != null) {
+            var pairs = db.queryForList("select pair_id from pair_groups where group_name=?", Long.class, from);
+            db.update("update or ignore pair_groups set group_name=? where group_name=?", to, from);
+            db.update("delete from pair_groups where group_name=?", from);
+            for (long pair : pairs)
+                db.update("update pairs set group_name=(select group_concat(group_name, ', ') from (select group_name from pair_groups where pair_id=? order by group_name)) where id=?", pair, pair);
+            db.update("update pairs set group_name=? where group_name=?", to, from);
+            db.update("update pair_results set group_name=? where group_name=?", to, from);
+            db.update("update board_tests set group_name=? where group_name=?", to, from);
+        }
         log.info("Group «{}» renamed to «{}» by admin {}: {} student(s)", from, to == null ? "—" : to, uid(r), moved);
         return obj("group", to, "students", moved);
     }
@@ -1825,6 +1837,12 @@ public class ApiController {
     public Map<String, Object> resumeBoardTest(@PathVariable long id, HttpServletRequest r) {
         admin(r);
         return boardTests.pause(id, false);
+    }
+
+    @PostMapping("/admin/board/tests/{id}/release")
+    public Map<String, Object> releaseBoardDevice(@PathVariable long id, HttpServletRequest r) {
+        admin(r);
+        return boardTests.releaseDevice(id);
     }
 
     @PostMapping("/admin/board/tests/{id}/extend")

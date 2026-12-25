@@ -907,7 +907,7 @@ function Countdown({ test, now }: { test: BoardTestSummary; now: number }) {
   </span>
 }
 
-type Act = 'pause' | 'resume' | 'cancel' | 'recall' | 'extend' | 'finish' | 'delete' | 'assess'
+type Act = 'pause' | 'resume' | 'cancel' | 'recall' | 'extend' | 'finish' | 'delete' | 'assess' | 'release'
 
 /** A call's change: the kinds of a test, the minutes of an attestation. */
 type CallChange = { kinds: BoardItemKind[] } | { minutes: number }
@@ -947,6 +947,7 @@ function BoardActions({ test, busy, onAct, onEdit }: { test: BoardTestSummary; b
     {edit}
     {test.status === 'CALLED' && button('cancel', 'x', tr(currentLocale(), "Отменить", "Annuler", "إلغاء"))}
     {test.status === 'STARTED' && button('finish', 'flag', tr(currentLocale(), "Завершить сейчас", "Terminer maintenant", "أنهي الآن"))}
+    {test.status === 'STARTED' && test.stationId == null && button('release', 'refresh', tr(currentLocale(), "Отвязать от компьютера", "Libérer l’appareil", "فك الربط بالجهاز"))}
     {live(test) ? <details className="board-more-actions">
       <summary>{tr(currentLocale(), 'Другие действия', 'Autres actions', 'إجراءات أخرى')}</summary>
       <div className="board-more-actions-list">{again}</div>
@@ -1103,6 +1104,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
     if (action === 'recall' && view?.id) { if (openId !== null) open(view.id); toast({ tone: 'info', icon: 'flag', title: tr(currentLocale(), `Снова вызван: ${test.displayName}`, `Convoqué à nouveau : ${test.displayName}`, `تم استدعاء ${test.displayName} تاني`), text: uiText("Новый вызов на 5 минут") }); return }
     if (view?.id === openId) detailUpdate.current?.(view)
     if (action === 'extend') toast({ tone: 'info', icon: 'clock', title: uiText("+1 минута"), text: test.displayName })
+    if (action === 'release') toast({ tone: 'info', icon: 'refresh', title: tr(currentLocale(), 'Тест отвязан от компьютера', 'Test libéré de l’appareil', 'الاختبار اتفك من الجهاز'), text: tr(currentLocale(), `${test.displayName ?? ''} может продолжить на другом компьютере — ответы сохранены`, `${test.displayName ?? ''} peut continuer sur un autre appareil, les réponses sont gardées`, `${test.displayName ?? ''} يقدر يكمل على جهاز تاني — الإجابات محفوظة`) })
   }, [request, openId, toast]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const members = useMemo(() => {

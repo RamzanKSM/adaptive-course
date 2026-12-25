@@ -67,9 +67,9 @@ export function LlmAnalytics({ request }: { request: Request }) {
           <div className="analytics-grid">
             <div className="card">
               <h2 className="card-title">{uiText("Для чего используется")}</h2>
-              <table className="data-table"><thead><tr><th>{uiText("Назначение")}</th><th>{uiText("Модель")}</th><th>{uiText("Размышления")}</th><th>{uiText("Вызовы")}</th><th>{uiText("Ошибки")}</th><th>{uiText("Ср. время")}</th><th>{uiText("Токены")}</th></tr></thead>
+              <div className="table-scroll"><table className="data-table"><thead><tr><th>{uiText("Назначение")}</th><th>{uiText("Модель")}</th><th>{uiText("Размышления")}</th><th>{uiText("Вызовы")}</th><th>{uiText("Ошибки")}</th><th>{uiText("Ср. время")}</th><th>{uiText("Токены")}</th></tr></thead>
                 <tbody>{usage.byPurpose.map(p => <tr key={p.purpose}><td>{purposeTitle(p.purpose)}</td><td>{p.model ?? '—'}</td><td>{p.effort ? uiText(EFFORTS[p.effort] ?? p.effort) : '—'}</td><td>{number.format(p.calls)}</td><td>{p.errors ? number.format(p.errors) : '—'}</td><td>{seconds(p.avgMs)}</td><td>{p.tokens ? compact.format(p.tokens) : '—'}</td></tr>)}</tbody>
-              </table>
+              </table></div>
               {(t.tasksAccepted + t.tasksRejected) > 0 && <p className="muted small table-note">{uiText("Сгенерированные задачи: принято")} {t.tasksAccepted}{uiText(", отклонено проверкой")} {t.tasksRejected} ({percent(t.tasksRejected, t.tasksAccepted + t.tasksRejected)}).</p>}
               {usage.byLanguage.length > 0 && <p className="muted small table-note">{uiText("По курсам:")} {usage.byLanguage.map(l => `${LANGUAGE_TITLES[l.language] ?? l.language} — ${number.format(l.calls)}`).join(' · ')}</p>}
             </div>
