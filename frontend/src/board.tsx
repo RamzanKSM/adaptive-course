@@ -664,7 +664,7 @@ export function AttestationDone({ onBack, checkpointFailed, cancelled }: { onBac
 }
 
 /** «Оценки и план»: the student's own answers at the board — date, grade and the teacher's comment. Reloaded each time the tab is shown. */
-export function StudentBoardGrades({ language, visible }: { language: CourseLanguage; visible: boolean }) {
+export function StudentBoardGrades({ language, visible, hideEmpty }: { language: CourseLanguage; visible: boolean; hideEmpty?: boolean }) {
   const [grades, setGrades] = useState<BoardStudentGrade[] | null>(null)
   useEffect(() => { setGrades(null) }, [language])
   useEffect(() => {
@@ -673,7 +673,7 @@ export function StudentBoardGrades({ language, visible }: { language: CourseLang
     api<{ grades: BoardStudentGrade[] }>(`/board/grades?language=${language}`).then(v => { if (alive) setGrades(v.grades) }, () => {})
     return () => { alive = false }
   }, [language, visible])
-  if (!grades) return null
+  if (!grades || (hideEmpty && !grades.length)) return null
   if (!grades.length) return <section className="card student-grades enter" aria-label={uiText("Ответы у доски")}>
     <h2 className="card-title">{uiText("Ответы у доски")}</h2>
     <p className="muted">{uiText("Оценок пока нет. Когда преподаватель вызовет тебя к доске и поставит оценку, она появится здесь вместе с разбором.")}</p>

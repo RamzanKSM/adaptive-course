@@ -242,6 +242,8 @@ function Shell() {
     // Only the test this browser runs ends in «Тест сдан» and the sign-out; another session simply goes back.
     if (board?.test && !board.test.elsewhere) { boardTest.current = board.test.id; boardFormat.current = board.test.format ?? 'TEST' }
     // The running test disappeared (the teacher finished or removed it, the server closed it): it is over for this screen too.
+    // The teacher released the test from this browser (another computer of the student took it): «идёт на другом компьютере», not «сдано».
+    else if (board?.test?.elsewhere && boardTest.current !== null) { boardTest.current = null }
     else if (board && boardTest.current !== null && board.cancelledTestId != null && board.cancelledTestId === boardTest.current) { boardTest.current = null; setBoardCancelled(true); setBoardDone('ATTESTATION') }
     else if (board && boardTest.current !== null) { setBoardCheckpoint(board.checkpointFailedTestId != null && board.checkpointFailedTestId === boardTest.current); boardTest.current = null; setBoardDone(boardFormat.current) }
   }, [board])
@@ -564,7 +566,8 @@ function StudentPage({ request }: { request: Request }) {
   if (!diagnostic) return state === 'failed'
     ? <section className="empty-state enter"><h1 className="title">{uiText("Не удалось загрузить данные")}</h1><button className="primary" onClick={load}><Icon name="refresh" /> {uiText("Повторить")}</button></section>
     : <div className="center"><Spinner /><span>{tr(locale, "Загружаем…", "Chargement…", "جاري التحميل…")}</span></div>
-  if (!diagnostic.completed) return <DiagnosticForm diagnostic={diagnostic} request={request} onDone={load} />
+  // A grade given before the student started this course (an attestation, a call to the board) is visible above the diagnostic.
+  if (!diagnostic.completed) return <><StudentBoardGrades language={course.id} visible hideEmpty /><DiagnosticForm diagnostic={diagnostic} request={request} onDone={load} /></>
   const currentSkill = lesson?.skill ? progress?.skills.find(s => s.skillCode === lesson.skill?.code) : undefined
   const practiceInfo = progress?.attestationPractice
   const ongoing = openId === null ? null : lesson?.practice ? 'practice' : lesson?.retake ? 'retake' : null
