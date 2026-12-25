@@ -361,7 +361,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const low = left < 60_000
   const [codeSize, zoom] = useCodeSize()
   const toolbar = (item: BoardStudentItem, run?: ReactNode) => <div className="board-toolbar">
-    <span className="board-file">{item.language === 'PYTHON' ? 'main.py' : 'Main.java'}</span>
+    <span className="board-file">{item.language === 'PYTHON' ? 'main.py' : 'Solution.java'}</span>
     <span className="board-zoom" role="group" aria-label={uiText("Размер шрифта кода")}>
       <button type="button" disabled={codeSize <= CODE_MIN} onClick={() => zoom(-2)} aria-label={uiText("Уменьшить шрифт кода")} title={uiText("Мельче")}>A−</button>
       <button type="button" disabled={codeSize >= CODE_MAX} onClick={() => zoom(2)} aria-label={uiText("Увеличить шрифт кода")} title={uiText("Крупнее")}>A+</button>
@@ -1149,6 +1149,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
   const activeList = <ul className="board-active-list">{active.map(x => <li key={x.id}>
     <div className="board-active-head">
       <button type="button" className="row-link" onClick={() => open(x.id)}>{x.displayName}</button>
+      {isAttestation(x) && <span className="attest-tag">{uiText("Аттестация")}</span>}
       <BoardStatusTag status={x.status} />
       <Countdown test={x} now={now} />
       {isAttestation(x) && <AttestationPulse test={x} now={now} busy={busy === `finish:${x.id}`} onFinish={() => act('finish', x)} />}

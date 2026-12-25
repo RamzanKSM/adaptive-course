@@ -1915,6 +1915,8 @@ function LessonTaskRow({ task: t, number, language, onRevoke, onAccept }: { task
   const status: { key: string; icon: Icon; text: string } = credited ? { key: 'passed', icon: 'check', text: tr(locale, 'решена', 'résolu', 'اتحلّت') }
     : revoked ? { key: 'revoked', icon: 'refresh', text: tr(locale, 'зачёт отменён', 'validation annulée', 'الإجازة أُلغيت') }
     : t.replaced ? { key: 'replaced', icon: 'x', text: t.practice ? uiText("снята в конце тренировки") : t.retakeSkill ? uiText("снята в конце повторения") : uiText("снята с урока") }
+    // No attempt yet: the task being worked on (or not reached) is not a failure.
+    : !t.submissions.length ? { key: 'untouched', icon: 'clock', text: tr(locale, 'без попыток', 'sans tentative', 'بدون محاولة') }
     : { key: 'open', icon: 'x', text: tr(locale, 'не решена', 'non résolu', 'ما اتحلّت') }
   const questions = t.chat.filter(m => m.role === 'STUDENT').length
   const timeline: { at: string; order: number; attempt?: LessonDetailTask['submissions'][number]; message?: ChatMessage }[] = [

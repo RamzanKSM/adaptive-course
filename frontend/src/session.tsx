@@ -159,11 +159,11 @@ export function StudentSessionCard({ session }: { session: StudentSession }) {
         {session.date && session.planToday !== null && !passed
           ? <>
             <p className="session-line">{uiText("По плану к сегодня —")} <b>{topics(session.planToday)}</b>{uiText(", у тебя")} <b>{session.closed}</b>{session.lag !== null && <> — <span className={`lag-phrase ${session.lag > 0 ? 'behind' : 'ahead'}`}>{lagText(session.lag, 'student')}</span></>}</p>
-            <p className="session-line">{uiText("Твой темп —")} <b>{topics(session.pace)}</b> {uiText("в неделю, осталось")} <b>{topics(session.remaining)}</b></p>
+            <p className="session-line">{uiText("Твой темп —")} <b>{topics(session.pace)}</b> {tr(currentLocale(), "в неделю, впереди", "par semaine, il reste", "في الأسبوع، باقي")} <b>{topics(session.remaining)}</b></p>
           </>
           : session.date && passed
             ? <p className="session-line">{uiText("Дата сессии наступила, осталось")} <b>{topics(session.remaining)}</b>{uiText(". Сейчас у тебя")} <b>{topics(session.pace)}</b> {uiText("в неделю")}</p>
-            : <p className="session-line">{uiText("Твой темп —")} <b>{topics(session.pace)}</b> {uiText("в неделю, осталось")} <b>{topics(session.remaining)}</b></p>}
+            : <p className="session-line">{uiText("Твой темп —")} <b>{topics(session.pace)}</b> {tr(currentLocale(), "в неделю, впереди", "par semaine, il reste", "في الأسبوع، باقي")} <b>{topics(session.remaining)}</b></p>}
         {session.date && <p className="session-line">{session.forecastDate
           ? <>{uiText("При текущем темпе закончишь")} <b>{longDay(session.forecastDate)}</b>{afterSession ? uiText(" — позже сессии") : ''}</>
           : uiText("При текущем темпе курс не будет закрыт")}</p>}

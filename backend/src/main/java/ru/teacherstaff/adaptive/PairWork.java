@@ -328,6 +328,13 @@ class PairWork {
      */
     Map<String, Object> save(Map<String, Object> body, long adminId) {
         var request = request(body);
+        // A class is saved once: a second pair over the same time would count attendance twice in the journal.
+        for (String group : request.groups()) {
+            var overlap = db.queryForList("select p.starts_at,p.ends_at from pairs p join pair_groups g on g.pair_id=p.id where g.group_name=? and p.language=? and p.starts_at<? and p.ends_at>? limit 1",
+                                          group, request.language().name(), iso(request.window().end()), iso(request.window().start()));
+            if (!overlap.isEmpty())
+                throw new ApiError("PAIR_OVERLAP", "У группы «" + group + "» уже сохранена пара в это время — открой её в списке пар и пересчитай или удали");
+        }
         var computed = compute(request.language(), request.window(), members(request.groups()), null);
         var median = computed.median();
         long id = db.queryForObject("insert into pairs(group_name,language,starts_at,ends_at,median,median_source,median_week,created_by,created_at) values(?,?,?,?,?,?,?,?,?) returning id", Long.class,
