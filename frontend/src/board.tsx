@@ -651,12 +651,13 @@ export function BoardDone({ onLogout }: { onLogout: () => void }) {
 }
 
 /** After an attestation from the student's own account: nobody is signed out, «Вернуться к урокам» leaves this screen. */
-export function AttestationDone({ onBack, checkpointFailed }: { onBack: () => void; checkpointFailed?: boolean }) {
+export function AttestationDone({ onBack, checkpointFailed, cancelled }: { onBack: () => void; checkpointFailed?: boolean; cancelled?: boolean }) {
+  const l = currentLocale()
   return <main className="board-screen board-done">
     <div className="board-done-card">
-      <span className="board-done-icon"><Icon name={checkpointFailed ? 'flag' : 'check'} size={44} /></span>
-      <h1 className="display">{checkpointFailed ? tr(currentLocale(), 'Аттестация завершена', 'Évaluation terminée', 'الامتحان انتهى') : uiText("Работа сдана")}</h1>
-      <p>{checkpointFailed ? checkpointEndedText() : uiText("Преподаватель посмотрит и поставит оценку.")}</p>
+      <span className="board-done-icon"><Icon name={checkpointFailed || cancelled ? 'flag' : 'check'} size={44} /></span>
+      <h1 className="display">{cancelled ? tr(l, 'Тест отменён', 'Test annulé', 'الاختبار اتلغى') : checkpointFailed ? tr(l, 'Аттестация завершена', 'Évaluation terminée', 'الامتحان انتهى') : uiText("Работа сдана")}</h1>
+      <p>{cancelled ? tr(l, 'Преподаватель отменил тест, оценки за него не будет.', 'L’enseignant a annulé le test, il ne sera pas noté.', 'المدرّس لغى الاختبار، ومش هيتحط عليه درجة.') : checkpointFailed ? checkpointEndedText() : uiText("Преподаватель посмотрит и поставит оценку.")}</p>
       <button type="button" className="primary big" onClick={onBack} autoFocus>{uiText("Вернуться к урокам")} <Icon name="arrow" size={18} /></button>
     </div>
   </main>

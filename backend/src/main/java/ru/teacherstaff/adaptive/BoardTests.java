@@ -639,6 +639,8 @@ class BoardTests implements DisposableBean {
                                       Long.class, user, FORMAT_ATTESTATION, iso(now().minus(ACTIVE_RECENT)));
         var view = obj("call", call, "test", running.isEmpty() ? null : studentView(load(running.getFirst()), device));
         if (!stopped.isEmpty()) view.put("checkpointFailedTestId", stopped.getFirst());
+        var cancelled = removedTest(0, user);
+        if (cancelled != null) view.put("cancelledTestId", cancelled);
         return view;
     }
 
@@ -786,7 +788,10 @@ class BoardTests implements DisposableBean {
                 .map(c -> obj("id", c.get("id"), "displayName", c.get("display_name"), "group", c.get("group_name"), "language", c.get("language"), "kinds", kinds(c), "durationSeconds", duration(c),
                               "calledAt", c.get("called_at"), "expiresAt", c.get("call_expires_at"), "canStart", true, "format", format(c))).toList();
         var running = db.queryForList("select id from board_tests where station_id=? and status='STARTED' order by id desc limit 1", Long.class, station.get("id"));
-        return obj("station", station, "now", iso(now), "calls", calls, "test", running.isEmpty() ? null : stationView(load(running.getFirst())));
+        var view = obj("station", station, "now", iso(now), "calls", calls, "test", running.isEmpty() ? null : stationView(load(running.getFirst())));
+        var cancelled = removedTest(1, station.get("id"));
+        if (cancelled != null) view.put("cancelledTestId", cancelled);
+        return view;
     }
 
     /**
@@ -1994,6 +1999,7 @@ class BoardTests implements DisposableBean {
     Map<String, Object> cancel(long id) {
         settle();
         var t = load(id);
+        if ("STARTED".equals(t.get("status"))) rememberRemoved(t);
         if ("FINISHED".equals(t.get("status")))
             throw new ApiError("BOARD_TEST_FINISHED", "Тест уже сдан — его можно удалить");
         db.update("update board_tests set status='CANCELLED' where id=? and status<>'FINISHED'", id);
@@ -2112,11 +2118,29 @@ class BoardTests implements DisposableBean {
         return adminView(load(id));
     }
 
+    /** Running tests the teacher cancelled or deleted a moment ago: test id → {student, station, when}. The student's page and the station say «Тест отменён», not «Тест сдан». */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Object[]> removedTests = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void rememberRemoved(Map<String, Object> t) {
+        Instant now = now();
+        removedTests.values().removeIf(v -> ((Instant) v[2]).isBefore(now.minus(ACTIVE_RECENT)));
+        removedTests.put(((Number) t.get("id")).longValue(), new Object[]{t.get("user_id"), t.get("station_id"), now});
+    }
+
+    private Long removedTest(int field, Object owner) {
+        if (owner == null) return null;
+        Instant since = now().minus(ACTIVE_RECENT);
+        return removedTests.entrySet().stream()
+                .filter(e -> e.getValue()[field] != null && ((Number) e.getValue()[field]).longValue() == ((Number) owner).longValue() && !((Instant) e.getValue()[2]).isBefore(since))
+                .map(Map.Entry::getKey).max(Long::compare).orElse(null);
+    }
+
     /**
      * DELETE /api/admin/board/tests/{id}.
      */
     Map<String, Object> delete(long id) {
-        load(id);
+        var t = load(id);
+        if ("STARTED".equals(t.get("status"))) rememberRemoved(t);
         db.update("delete from board_tests where id=?", id);
         return obj("deleted", true);
     }

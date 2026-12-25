@@ -543,7 +543,7 @@ public class ApiController {
         lock.lock();
         try {
             var lesson = active(u, lang);
-            if (lesson == null) throw bad("NO_ACTIVE_LESSON", "Сначала начните урок");
+            if (lesson == null) throw bad("NO_ACTIVE_LESSON", "Сначала начни урок");
             long lessonId = ((Number) lesson.get("id")).longValue();
             var practice = practices.active(lessonId);
             if (practice != null && practice.get("result") == null)
@@ -600,7 +600,7 @@ public class ApiController {
         lock.lock();
         try {
             var lesson = active(u, lang);
-            if (lesson == null) throw bad("NO_ACTIVE_LESSON", "Сначала начните урок");
+            if (lesson == null) throw bad("NO_ACTIVE_LESSON", "Сначала начни урок");
             long lessonId = ((Number) lesson.get("id")).longValue();
             var open = practices.active(lessonId);
             if (open != null && open.get("result") == null)
@@ -681,7 +681,7 @@ public class ApiController {
 
     private Map<String, Object> nextLocked(long userId, Language lang) {
         var lesson = active(userId, lang);
-        if (lesson == null) throw bad("NO_ACTIVE_LESSON", "Сначала начните урок");
+        if (lesson == null) throw bad("NO_ACTIVE_LESSON", "Сначала начни урок");
         long lessonId = ((Number) lesson.get("id")).longValue();
         var assigned = unsolvedTask(lesson);
         // A practice is over once its task is not the lesson's current one (solved, or gone): the task that waited comes back.
@@ -1152,7 +1152,7 @@ public class ApiController {
         var taskRows = db.queryForList("select test_source,active,language,goal_json,title,statement,starter_code,skill_code from tasks where id=?", task);
         Language lang = taskRows.isEmpty() ? Language.JAVA : Language.of(taskRows.getFirst().get("language"));
         var l = active(u, lang);
-        if (l == null) throw bad("NO_ACTIVE_LESSON", "Сначала начните урок");
+        if (l == null) throw bad("NO_ACTIVE_LESSON", "Сначала начни урок");
         touch(u, lang);
         if (count("select count(*) from lesson_tasks where lesson_id=? and task_id=? and replaced_at is null", l.get("id"), task) == 0)
             throw bad("TASK_NOT_IN_LESSON", "Задача не назначена этому уроку");
@@ -1357,7 +1357,7 @@ public class ApiController {
         long u = learner(r);
         Language lang = Language.parse(language);
         var l = active(u, lang);
-        if (l == null) throw bad("NO_ACTIVE_LESSON", "Сначала начните урок");
+        if (l == null) throw bad("NO_ACTIVE_LESSON", "Сначала начни урок");
         touch(u, lang);
         if (practices.timerRunning(((Number) l.get("id")).longValue()))
             throw bad("PRACTICE_RUNNING", "Идёт тренировочная аттестация — помощник откроется, когда выйдет время");
@@ -2545,7 +2545,7 @@ public class ApiController {
     }
 
     private void requireDiagnostic(long u, Language lang) {
-        if (!diagnosticDone(u, lang)) throw bad("DIAGNOSTIC_REQUIRED", "Сначала пройдите диагностику");
+        if (!diagnosticDone(u, lang)) throw bad("DIAGNOSTIC_REQUIRED", "Сначала пройди диагностику");
     }
 
     private int count(String q, Object... p) {

@@ -27,6 +27,7 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
   const running = useRef<Id | null>(null)
   /** The running test was an attestation: «Работа сдана» instead of «Тест сдан». */
   const attestation = useRef(false)
+  const cancelled = useRef(false)
   const period = current?.test ? ACTIVE_POLL_MS : POLL_MS
   useEffect(() => {
     if (done) return
@@ -50,7 +51,7 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
   // The running test disappeared (the teacher finished or removed it, the time ran out): it is over for this screen too.
   useEffect(() => {
     if (current?.test) { running.current = current.test.id; attestation.current = isAttestation(current.test) }
-    else if (current && running.current !== null) { running.current = null; setDone(true) }
+    else if (current && running.current !== null) { cancelled.current = current.cancelledTestId != null && current.cancelledTestId === running.current; running.current = null; setDone(true) }
   }, [current])
   // A test runs in the language of its student's profile; the screen returns to the station's own language afterwards.
   const testLocale = current?.test?.contentLocale as Locale | undefined, idle = !!current && !current.test && !done
@@ -64,7 +65,7 @@ export function StationScreen({ onTeacherLogin, onGone }: { onTeacherLogin: () =
   const finished = useCallback(() => { running.current = null; seq.current++; setCurrent(null); setDone(true) }, [])
   const started = useCallback((test: BoardStudentTest) => { seq.current++; setCurrent(c => c && { ...c, test: { ...test, format: test.format ?? c.calls.find(call => call.id === test.id)?.format } }) }, [])
 
-  if (done) return <StationDone attestation={attestation.current} onBack={() => setDone(false)} />
+  if (done) return <StationDone attestation={attestation.current} cancelled={cancelled.current} onBack={() => { cancelled.current = false; setDone(false) }} />
   if (current?.test) return <BoardTestScreen key={current.test.id} test={current.test} name={current.test.displayName ?? ''} onFinished={finished} endpoints={STATION_BOARD_API} />
   return <StationWaiting current={current} failed={failed} onStarted={started} onTeacherLogin={onTeacherLogin} />
 }
@@ -134,15 +135,15 @@ function StationWaiting({ current, failed, onStarted, onTeacherLogin }: { curren
 }
 
 /** After the test: no grade here; back to the calls after a short countdown. */
-function StationDone({ attestation, onBack }: { attestation: boolean; onBack: () => void }) {
+function StationDone({ attestation, cancelled, onBack }: { attestation: boolean; cancelled: boolean; onBack: () => void }) {
   const [left, setLeft] = useState(DONE_SECONDS)
   useEffect(() => { const timer = setInterval(() => setLeft(s => Math.max(0, s - 1)), 1000); return () => clearInterval(timer) }, [])
   useEffect(() => { if (left === 0) onBack() }, [left, onBack])
   return <main className="board-screen board-done">
     <div className="board-done-card">
-      <span className="board-done-icon"><Icon name="check" size={44} /></span>
-      <h1 className="display">{attestation ? uiText("Работа сдана") : uiText("Тест сдан")}</h1>
-      <p>{attestation ? uiText("Преподаватель посмотрит и поставит оценку.") : uiText("Преподаватель посмотрит ответы и скажет оценку.")}</p>
+      <span className="board-done-icon"><Icon name={cancelled ? 'flag' : 'check'} size={44} /></span>
+      <h1 className="display">{cancelled ? tr(currentLocale(), 'Тест отменён', 'Test annulé', 'الاختبار اتلغى') : attestation ? uiText("Работа сдана") : uiText("Тест сдан")}</h1>
+      <p>{cancelled ? tr(currentLocale(), 'Преподаватель отменил тест.', 'L’enseignant a annulé le test.', 'المدرّس لغى الاختبار.') : attestation ? uiText("Преподаватель посмотрит и поставит оценку.") : uiText("Преподаватель посмотрит ответы и скажет оценку.")}</p>
       <p className="board-done-count">{uiText("К списку вызовов через")} <b className="tabular">{left}</b> {plural(left, 'секунду', 'секунды', 'секунд')}</p>
       <button type="button" className="ghost big" onClick={onBack}><Icon name="back" size={18} /> {uiText("К списку вызовов")}</button>
     </div>

@@ -202,14 +202,14 @@ export interface BoardStudentTest {
 }
 /** GET /board/current: the student's active call or their running test. canStart false — the test starts only at the board station. */
 /** checkpointFailedTestId — the student's attestation the checkpoint ended a moment ago. */
-export interface BoardCurrent { checkpointFailedTestId?: Id | null; call: { id: Id; calledAt: string; expiresAt: string; kinds?: BoardItemKind[] | null; durationSeconds?: number | null; canStart?: boolean; format?: BoardFormat } | null; test: BoardStudentTest | null }
+export interface BoardCurrent { checkpointFailedTestId?: Id | null; cancelledTestId?: Id | null; call: { id: Id; calledAt: string; expiresAt: string; kinds?: BoardItemKind[] | null; durationSeconds?: number | null; canStart?: boolean; format?: BoardFormat } | null; test: BoardStudentTest | null }
 /** A call shown on the board station. */
 export interface StationCall {
   id: Id; displayName: string; group: string | null; language: CourseLanguage; kinds?: BoardItemKind[] | null; durationSeconds?: number | null
   calledAt: string; expiresAt: string; canStart: boolean; format?: BoardFormat
 }
 /** GET /station/current: the active calls and the test running on this station (at most one). now — the server clock. */
-export interface StationCurrent { station: { id: Id; name: string }; now: string; calls: StationCall[]; test: BoardStudentTest | null }
+export interface StationCurrent { cancelledTestId?: Id | null; station: { id: Id; name: string }; now: string; calls: StationCall[]; test: BoardStudentTest | null }
 /** A board station (a tab of the classroom PC that shows only the calls and the tests while it is open). token — only in the answer to its creation. */
 export interface BoardStation { id: Id; name: string; createdAt: string; lastSeenAt: string | null; token?: string }
 /** attestationVariant — the attestation the teacher holds (an id of attestationVariants: a date or «zachet»), null — by the plan of the attestation's day. */

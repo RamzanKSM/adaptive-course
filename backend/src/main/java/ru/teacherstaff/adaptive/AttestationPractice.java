@@ -180,7 +180,7 @@ class AttestationPractice {
         if (db.update("insert into lesson_tasks(lesson_id,task_id,retake_id) select ?,?,? where exists(select 1 from lessons where id=? and finished_at is null) "
                               + "on conflict(lesson_id,task_id) do update set replaced_at=null,retake_id=excluded.retake_id", lessonId, task.id(), id, lessonId) == 0) {
             retakes.close(id, TopicRetakes.LESSON); // the lesson ended meanwhile
-            throw new ApiError("NO_ACTIVE_LESSON", "Сначала начните урок");
+            throw new ApiError("NO_ACTIVE_LESSON", "Сначала начни урок");
         }
         log.info("Attestation practice {} started by student {} in lesson {}: task {}, topics 1–{}{}", id, user, lessonId, task.id(), task.level(), pausedTaskId == null ? "" : " (task " + pausedTaskId + " waits)");
         return id;
