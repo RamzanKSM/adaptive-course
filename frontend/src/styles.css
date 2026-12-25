@@ -741,7 +741,7 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
 .chart-tip span { display: inline-flex; align-items: center; gap: 6px; color: rgb(255 255 255 / .85); }
 .chart-x { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
 @keyframes grow-up { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@media (max-width: 1000px) { .analytics-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .analytics-grid { grid-template-columns: minmax(0, 1fr); } .analytics-grid > * { min-width: 0; } }
 
 /* ───────── Topic states (diagnostic vs practice) ───────── */
 .topic-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }

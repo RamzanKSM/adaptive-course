@@ -637,7 +637,9 @@ class BoardTests implements DisposableBean {
         // The attestation the checkpoint ended a moment ago: the student's screen says why it is over.
         var stopped = db.queryForList("select id from board_tests where user_id=? and format=? and status='FINISHED' and checkpoint_status='FAILED' and finished_at>=? order by id desc limit 1",
                                       Long.class, user, FORMAT_ATTESTATION, iso(now().minus(ACTIVE_RECENT)));
-        var view = obj("call", call, "test", running.isEmpty() ? null : studentView(load(running.getFirst()), device));
+        Map<String, Object> runningTest = null;
+        if (!running.isEmpty()) { runningTest = load(running.getFirst()); claim(runningTest, device); }
+        var view = obj("call", call, "test", runningTest == null ? null : studentView(runningTest, device));
         if (!stopped.isEmpty()) view.put("checkpointFailedTestId", stopped.getFirst());
         var cancelled = removedTest(0, user);
         if (cancelled != null) view.put("cancelledTestId", cancelled);
@@ -853,6 +855,7 @@ class BoardTests implements DisposableBean {
         Instant now = now();
         settle(now);
         var t = own(user, id);
+        claim(t, device);
         requireDevice(t, device);
         requireRunning(t, now);
         // Let an in-flight draft arrive just after pause, using the same grace as expiry.
@@ -887,6 +890,7 @@ class BoardTests implements DisposableBean {
         Instant now = now();
         settle(now);
         var t = own(user, id);
+        claim(t, device);
         requireDevice(t, device);
         requireRunning(t, now);
         if (t.get("paused_at") != null) throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
@@ -941,6 +945,7 @@ class BoardTests implements DisposableBean {
         Instant now = now();
         settle(now);
         var t = own(user, id);
+        claim(t, device);
         requireDevice(t, device);
         if ("STARTED".equals(t.get("status"))) {
             if (t.get("paused_at") != null) throw new ApiError("BOARD_TEST_PAUSED", "Тест на паузе");
@@ -2015,11 +2020,26 @@ class BoardTests implements DisposableBean {
      * POST /api/admin/board/tests/{id}/release: the student's computer froze or lost its storage — the running test is no
      * longer tied to that browser; the next browser of the student continues it with the saved answers. Not for a station's test.
      */
+    /** Released tests: id → the browser they were taken from; that browser may not claim the test again. */
+    private final java.util.concurrent.ConcurrentHashMap<Long, String> releasedDevices = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** After a release the first other browser of the student that opens or writes the test takes it over; the released one stays out. */
+    private void claim(Map<String, Object> t, String device) {
+        if (t.get("device") != null || t.get("station_id") != null || !"STARTED".equals(t.get("status"))) return;
+        String hash = deviceHash(device);
+        long id = ((Number) t.get("id")).longValue();
+        String released = releasedDevices.get(id);
+        if (hash == null || hash.equals(released)) { if (released != null) t.put("device", "released"); return; }
+        if (db.update("update board_tests set device=? where id=? and device is null", hash, id) == 1) { t.put("device", hash); releasedDevices.remove(id); }
+        else t.put("device", db.queryForObject("select device from board_tests where id=?", String.class, id));
+    }
+
     Map<String, Object> releaseDevice(long id) {
         settle();
         var t = load(id);
         if (!"STARTED".equals(t.get("status"))) throw new ApiError("BOARD_TEST_NOT_RUNNING", "Тест сейчас не идёт");
         if (t.get("station_id") != null) throw new ApiError("BOARD_TEST_AT_STATION", "Тест идёт на компьютере у доски");
+        if (t.get("device") != null) releasedDevices.put(id, (String) t.get("device"));
         db.update("update board_tests set device=null where id=? and status='STARTED'", id);
         log.info("Board test {}: device released", id);
         return adminView(load(id));
