@@ -199,7 +199,7 @@ export function LineChart({ series, label, formatX, formatXTip, formatY, formatT
           return <g key={s.id} className={`lc-series ${dimmed ? 'dimmed' : ''} ${s.faint ? 'faint' : ''}`}>
             {s.points.length > 1 && <path d={path(s.points)} style={{ stroke: color }} strokeWidth={on ? Math.max(2.75, (s.width ?? 1.5) + 1) : s.width ?? 1.5}
               strokeDasharray={s.dash ? DASH[s.dash] : undefined} />}
-            {s.dot && last && <circle className="lc-dot" cx={sx(last.x)} cy={sy(last.y)} r={5} style={{ fill: color }} />}
+            {(s.dot || s.points.length === 1) && last && <circle className="lc-dot" cx={sx(last.x)} cy={sy(last.y)} r={s.dot ? 5 : 3.5} style={{ fill: color }} />}
           </g>
         })}
         {hover && <g>

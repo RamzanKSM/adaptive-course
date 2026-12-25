@@ -63,6 +63,8 @@ class PistonCodeRunner {
             + "TestHarness.main(args); } }";
     private static final Logger log = LoggerFactory.getLogger(PistonCodeRunner.class);
     private static final Pattern JAVA_MAIN = Pattern.compile("\\bstatic\\s+(?:final\\s+)?void\\s+main\\s*\\(");
+    private static final java.util.Set<String> PROGRAM_OUTCOMES = java.util.Set.of("OL", "EL", "TO");
+    static final String OUTPUT_LIMIT = "Программа печатает слишком много — проверь, нет ли бесконечного цикла.";
     private static final Pattern KEEPER_CRASH = Pattern.compile("(?i)sandbox keeper received fatal signal");
     /**
      * «oom» only as a word of its own (OOM, oom-kill): as a substring it matched «Room», «zoom» in a student's output.
@@ -138,7 +140,7 @@ class PistonCodeRunner {
         var kept = new ArrayList<String>();
         boolean skipCode = false;
         for (String line : stderr.split("\\R")) {
-            if (line.matches("\\s*File \"(.*(main|test_solution)\\.py|<frozen [^>]+>)\".*")) {
+            if (line.matches("\\s*File \"(.*(main|test_solution)\\.py|<frozen [^>]+>|/piston/packages/[^\"]*)\".*")) {
                 skipCode = true;
                 continue;
             }
@@ -153,7 +155,8 @@ class PistonCodeRunner {
      * Students never see platform file names: «File ".../solution.py", line 4, in area» becomes «Строка 4, функция area».
      */
     private static String studentFrame(String line) {
-        var frame = Pattern.compile("^(\\s*)File \"[^\"]*solution\\.py\", line (\\d+)(?:, in (.+))?$").matcher(line);
+        // «<unknown>» is the student's code parsed by ast.parse in a task check.
+        var frame = Pattern.compile("^(\\s*)File \"(?:[^\"]*solution\\.py|<unknown>)\", line (\\d+)(?:, in (.+))?$").matcher(line);
         if (!frame.matches()) return line;
         String where = frame.group(3) == null || frame.group(3).equals("<module>") ? "" : ", функция " + frame.group(3);
         return frame.group(1) + "Строка " + frame.group(2) + where;
@@ -167,7 +170,10 @@ class PistonCodeRunner {
         if (response == null || !response.isObject()) return false;
         if (response.has("run") || response.has("compile"))
             return sandboxFailure(response.path("compile")) || sandboxFailure(response.path("run"));
-        if ("XX".equals(response.path("status").asText(""))) return true;
+        String status = response.path("status").asText("");
+        if ("XX".equals(status)) return true;
+        // The program's own end (isolate may still print its keeper line when it kills a flooding program).
+        if (PROGRAM_OUTCOMES.contains(status)) return false;
         String text = response.path("message").asText("") + "\n" + (response.has("stderr") ? response.path("stderr").asText("") : response.path("output").asText(""));
         return KEEPER_CRASH.matcher(text).find();
     }
@@ -182,7 +188,36 @@ class PistonCodeRunner {
         var imports = new LinkedHashSet<String>();
         imports.addAll(harness.imports());
         imports.addAll(solution.imports());
-        return javaUnicodeEscapes(String.join("\n", imports) + "\n" + HARNESS_LAUNCHER + "\n" + harness.body() + "\n" + solutionBody);
+        return javaUnicodeEscapes(harnessPrefix(imports, harness) + solutionBody);
+    }
+
+    private static String harnessPrefix(java.util.Collection<String> imports, SourceWithoutImports harness) {
+        return String.join("\n", imports) + "\n" + HARNESS_LAUNCHER + "\n" + harness.body() + "\n";
+    }
+
+    /** Lines of the combined source that come before the student's first line (see combinedSource). */
+    static int solutionLineOffset(String studentSource, String testSource) {
+        SourceWithoutImports harness = withoutImports(testSource), solution = withoutImports(studentSource);
+        var imports = new LinkedHashSet<String>();
+        imports.addAll(harness.imports());
+        imports.addAll(solution.imports());
+        return (int) harnessPrefix(imports, harness).chars().filter(c -> c == '\n').count();
+    }
+
+    /**
+     * «Solution.java:35: error» in the combined source becomes the student's own «Solution.java:3: error»; lines of the
+     * hidden harness (before the student's code) are left as they are.
+     */
+    static String studentLineNumbers(String diagnostic, int offset) {
+        if (diagnostic == null || offset <= 0) return diagnostic;
+        var m = Pattern.compile("(Solution\\.java:)(\\d+)").matcher(diagnostic);
+        var out = new StringBuilder();
+        while (m.find()) {
+            int line = Integer.parseInt(m.group(2));
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(m.group(1) + (line > offset ? line - offset : line)));
+        }
+        m.appendTail(out);
+        return out.toString();
     }
 
     /**
@@ -204,7 +239,8 @@ class PistonCodeRunner {
         var body = new StringBuffer();
         while (matcher.find()) {
             imports.add(matcher.group().trim());
-            matcher.appendReplacement(body, "");
+            // Keep the line breaks the import spanned, so compiler line numbers still match the student's own lines.
+            matcher.appendReplacement(body, "\n".repeat((int) matcher.group().chars().filter(c -> c == '\n').count()));
         }
         matcher.appendTail(body);
         return new SourceWithoutImports(imports, body.toString());
@@ -225,6 +261,8 @@ class PistonCodeRunner {
         String details = (execution.path("message").asText("") + "\n" + execution.path("status").asText("") + "\n" + execution.path("signal").asText("") + "\n" + execution.path("stderr").asText("") + "\n" + execution.path("output").asText("")).toLowerCase();
         if ("to".equals(execution.path("status").asText("").toLowerCase()) || details.contains("timeout") || details.contains("time limit") || details.contains("timed out"))
             return TIME_LIMIT;
+        if ("OL".equals(execution.path("status").asText("")) || details.contains("stdout length exceeded") || details.contains("stderr length exceeded"))
+            return OUTPUT_LIMIT;
         if (details.contains("memory limit") || details.contains("out of memory") || details.contains("memoryerror") || details.contains("outofmemoryerror") || OOM.matcher(details).find() || Integer.valueOf(137).equals(exitCode(execution)))
             return "Превышен лимит памяти.";
         return null;
@@ -301,6 +339,7 @@ class PistonCodeRunner {
             files.addObject().put("name", "TestHarness").put("content", combinedSource(studentSource, testSource.replace(PASS_MARKER_PLACEHOLDER, passMarker)));
             JsonNode root = executeRetrying(Language.JAVA, request);
             if (root == null) return new Run(false, "Piston execution service is unavailable");
+            int offset = solutionLineOffset(studentSource, testSource);
             JsonNode compile = root.path("compile"), run = root.path("run");
             // Piston returns compile: null for a successful Java compilation.
             if (!compile.isMissingNode() && !compile.isNull()) {
@@ -308,7 +347,7 @@ class PistonCodeRunner {
                 if (compileLimit != null) return new Run(false, compileLimit);
                 Integer compileCode = exitCode(compile);
                 if (compileCode != null && compileCode != 0)
-                    return new Run(false, studentCompilerFeedback(output(compile)));
+                    return new Run(false, studentLineNumbers(studentCompilerFeedback(output(compile)), offset));
             }
             if (run.isMissingNode() || run.isNull() || !run.isObject())
                 return new Run(false, "Piston execution service is unavailable");
@@ -325,8 +364,8 @@ class PistonCodeRunner {
                 log.warn("Java timeout: wall_ms={} cpu_ms={} budget_ms={} low_cpu={}", wall, cpu, budget, starved);
                 return new Run(false, TIME_LIMIT, starved ? Outcome.UNAVAILABLE : Outcome.LIMIT);
             }
-            if (!passed && isCompilerFailure(run)) return new Run(false, studentCompilerFeedback(output(run)));
-            return new Run(passed, passed ? "Решение прошло скрытые проверки" : studentRunFeedback(run));
+            if (!passed && isCompilerFailure(run)) return new Run(false, studentLineNumbers(studentCompilerFeedback(output(run)), offset));
+            return new Run(passed, passed ? "Решение прошло скрытые проверки" : studentLineNumbers(studentRunFeedback(run), offset));
         } catch (Exception e) {
             return new Run(false, "Piston execution service is unavailable");
         }
@@ -429,7 +468,8 @@ class PistonCodeRunner {
         String stdout = run.path("stdout").asText("");
         String status = run.path("status").asText("");
         boolean tooLong = "OL".equals(status) || "EL".equals(status) || stdout.length() > CONSOLE_MAX_CHARS || stdout.lines().count() > CONSOLE_MAX_LINES;
-        String limit = "OL".equals(status) || "EL".equals(status) ? null : limitFeedback(run);
+        if ("OL".equals(status)) return new Console("LIMIT", clip(stdout), OUTPUT_LIMIT, true);
+        String limit = "EL".equals(status) ? null : limitFeedback(run);
         if (limit != null) return new Console("LIMIT", clip(stdout), limit, tooLong);
         Integer code = exitCode(run);
         if (code != null && code != 0 && !tooLong) {
@@ -660,7 +700,7 @@ class PistonCodeRunner {
             if (text.startsWith("Ошибка компиляции") || text.startsWith("Синтаксическая ошибка"))
                 return Outcome.COMPILE_ERROR;
             if (text.startsWith("Ошибка выполнения")) return Outcome.RUNTIME_ERROR;
-            if (text.startsWith("Превышен лимит")) return Outcome.LIMIT;
+            if (text.startsWith("Превышен лимит") || text.equals(OUTPUT_LIMIT)) return Outcome.LIMIT;
             return Outcome.UNAVAILABLE;
         }
     }

@@ -25,7 +25,7 @@ import { useTopicVideos, VideoLecturesAdmin, VideoOffer } from './videos'
 import { ConsolePanel, consoleText, type ConsoleOrigin } from './console'
 import { HardModeDialog, HardModeSwitch, WarningTape } from './hardmode'
 import { GroupOptions, groupCounts, groupsOf, inGroup, useGroupFilter } from './groups'
-import { GroupPicker, ScheduleEditor, useSchedule } from './schedule'
+import { GROUPS_CHANGED, GroupPicker, ScheduleEditor, useSchedule } from './schedule'
 import type { ActiveLesson, Attempt, LessonDetailTask, AttestationPractice, BoardFormat, ChatMessage, ChatQuota, ConsoleRun, CourseLanguage, Diagnostic, Id, LearningNext, Lesson, LessonDetail, LessonOutlineTask, LlmStatus, MeResponse, Practice, PracticeAttempt, PracticeByLanguage, Progress, Retake, RetakeHistory, SkillProgress, Student, Task, User, Review, OutputMismatch } from './types'
 
 const UNKNOWN = 'Не знаю'
@@ -597,9 +597,21 @@ function Hud({ progress }: { progress: Progress }) {
 }
 
 function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnostic; request: Request; onDone: () => void }) {
-  const [index, setIndex] = useState(0); const [answers, setAnswers] = useState<Record<string, number | null>>({}); const [sending, setSending] = useState(false)
-  const [direction, setDirection] = useState<'forward' | 'back'>('forward')
   const course = useCourse()
+  const userId = useContext(UserContext)
+  // Answers survive a reload or a discarded phone tab: «rmzn-diag:<userId>:<course>:<first question id>:<count>».
+  const storeKey = `rmzn-diag:${userId ?? ''}:${course.id}:${diagnostic.questions[0]?.id ?? ''}:${diagnostic.questions.length}`
+  const restored = useMemo(() => {
+    try {
+      const value = JSON.parse(localStorage.getItem(storeKey) ?? 'null')
+      if (value && typeof value.index === 'number' && value.answers && typeof value.answers === 'object')
+        return { index: Math.min(Math.max(0, value.index), Math.max(0, diagnostic.questions.length - 1)), answers: value.answers as Record<string, number | null> }
+    } catch { /* private mode or broken value: start over */ }
+    return null
+  }, [storeKey, diagnostic.questions.length])
+  const [index, setIndex] = useState(restored?.index ?? 0); const [answers, setAnswers] = useState<Record<string, number | null>>(restored?.answers ?? {}); const [sending, setSending] = useState(false)
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward')
+  useEffect(() => { try { localStorage.setItem(storeKey, JSON.stringify({ index, answers })) } catch { /* full or private mode */ } }, [storeKey, index, answers])
   const toast = useToast()
   const total = diagnostic.questions.length
   const question = diagnostic.questions[index]
@@ -613,6 +625,7 @@ function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnosti
     const done = await request(() => post<{ confirmedTopics?: number; gapTopics?: number }>(withCourse('/diagnostic', course.id), body))
     setSending(false)
     if (!done) return
+    try { localStorage.removeItem(storeKey) } catch { /* private mode */ }
     const confirmed = done.confirmedTopics ?? 0, gaps = done.gapTopics ?? 0
     toast(confirmed
       ? { tone: 'reward', icon: 'sparkle', title: tr(currentLocale(), `Диагностика: подтверждено тем — ${confirmed}`, `Diagnostic : ${confirmed} notions validées`, `التشخيص: ${confirmed} موضوع مؤكد`), text: tr(currentLocale(), `+${confirmed * XP.confirmed} XP · эти темы пропустим, к практике: ${gaps}`, `+${confirmed * XP.confirmed} XP · notions à pratiquer : ${gaps}`, `+${confirmed * XP.confirmed} XP · موضوعات للتدريب: ${gaps}`) }
@@ -626,7 +639,11 @@ function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnosti
       if (e.target instanceof HTMLElement && e.target.closest('input[type=text], textarea')) return
       const n = Number(e.key)
       if (n >= 1 && n <= question.options.length + 1) setAnswers(a => ({ ...a, [question.id]: n === question.options.length + 1 ? null : n - 1 }))
-      else if (e.key === 'Enter' && answered && !sending) { if (last) save(); else go(index + 1) }
+      else if (e.key === 'Enter' && answered && !sending) {
+        // A focused «Назад» would also take Enter as its own click and undo the step; the hint promises Enter = next.
+        e.preventDefault()
+        if (last) save(); else go(index + 1)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -644,7 +661,7 @@ function DiagnosticForm({ diagnostic, request, onDone }: { diagnostic: Diagnosti
     </div>
     <article className={`card question slide-${direction}`} key={question.id}>
       <div className="question-prompt"><Markdown>{question.prompt}</Markdown></div>
-      <div className="choices" role="radiogroup">{[...question.options, UNKNOWN].map((option, optionIndex) => {
+      <div className="choices" role="radiogroup">{[...question.options, tr(currentLocale(), UNKNOWN, 'Je ne sais pas', 'ما عارف')].map((option, optionIndex) => {
         const value = optionIndex === question.options.length ? null : optionIndex
         const unknown = value === null
         return <label key={optionIndex} className={`choice ${unknown ? 'unknown' : ''}`} style={{ animationDelay: `${optionIndex * 40}ms` }}>
@@ -1016,7 +1033,7 @@ function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, con
         {passed ? <button className="primary" onClick={onNext}>{uiText("Следующая задача")} <Icon name="arrow" /></button>
           : <button type="button" className="link" onClick={() => setAttempt(null)}>{tr(currentLocale(), 'Скрыть', 'Masquer', 'إخفاء')}</button>}
       </div>
-      {attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}
+      {attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {tr(currentLocale(), "Подход проверил помощник", "Démarche vérifiée par l’assistant", "المساعد راجع الطريقة")}</p>}
       {attempt.review
         ? <ReviewVerdict review={attempt.review} />
         : attempt.mismatch
@@ -1710,6 +1727,7 @@ function RenameGroup({ group, groups, request, onRenamed }: { group: string; gro
     setSaving(false)
     if (!result) return
     toast({ tone: 'info', icon: 'user', title: result.group ? tr(currentLocale(), `Группа теперь «${result.group}»`, `Le groupe est maintenant « ${result.group} »`, `المجموعة بقت «${result.group}»`) : tr(currentLocale(), `Группа «${group}» убрана`, `Groupe « ${group} » retiré`, `المجموعة «${group}» اتشالت`), text: tr(currentLocale(), `Студентов: ${result.students}`, `Étudiants : ${result.students}`, `الطلاب: ${result.students}`) })
+    window.dispatchEvent(new Event(GROUPS_CHANGED))
     onRenamed(result.group)
   }
   if (!open) return <button type="button" className="ghost small-button" onClick={() => setOpen(true)}>{uiText("Переименовать группу")}</button>
@@ -1843,7 +1861,7 @@ function StudentDetail({ student, groups, request, toggle, onOpenProgress, onLlm
           <dl className="course-facts">
             <div><dd>{skills.filter(skillClosed).length} {uiText("из")} {skills.length}</dd><dt>{tr(currentLocale(), 'тем закрыто', 'notions terminées', 'مواضيع مقفولة')}</dt></div>
             <div><dd>{level.level}</dd><dt>{uiText("уровень")}</dt></div>
-            <div><dd>{level.iterations}</dd><dt>{uiText("итераций")}</dt></div>
+            <div><dd>{level.iterations}</dd><dt>{tr(currentLocale(), plural(level.iterations, 'итерация', 'итерации', 'итераций'), 'itérations', 'تكرارات')}</dt></div>
             <div><dd>{level.mastered}</dd><dt>{uiText("тем освоено")}</dt></div>
             {!!retakes[language] && <div title={uiText("Повторений пройденных тем с хотя бы одной решённой задачей")}><dd>{retakes[language]}</dd><dt>{uiText("повторений тем")}</dt></div>}
           </dl>
@@ -1923,7 +1941,7 @@ function LessonTaskRow({ task: t, number, language, onRevoke, onAccept }: { task
         {credited && <button className="ghost danger small-button" onClick={onRevoke} title={uiText("Студенту придётся решить задачу заново")}><Icon name="refresh" size={14} /> {uiText("Отменить зачёт")}</button>}
       </div>
       {timeline.length ? <div className="task-timeline">{timeline.map(item => item.attempt
-        ? <details key={`a${item.attempt.id}`} className="timeline-attempt"><summary className={item.attempt.revokedAt ? 'revoked' : item.attempt.passed ? 'passed' : 'not-passed'}><Icon name={item.attempt.revokedAt ? 'refresh' : item.attempt.passed ? 'check' : 'x'} size={14} /> {item.attempt.revokedAt ? tr(locale, `зачёт отменён ${fmt(item.attempt.revokedAt)}`, `validation annulée ${fmt(item.attempt.revokedAt)}`, `الإجازة أُلغيت ${fmt(item.attempt.revokedAt)}`) : item.attempt.passed ? (item.attempt.acceptedAt ? tr(locale, `засчитано преподавателем ${fmt(item.attempt.acceptedAt)}`, `validé par l’enseignant ${fmt(item.attempt.acceptedAt)}`, `أجازه الأستاذ ${fmt(item.attempt.acceptedAt)}`) : uiText("принято")) : uiText("не принято")} · {fmt(item.attempt.createdAt)}</summary>{!credited && !item.attempt.passed && !item.attempt.revokedAt && <button className="ghost small-button accept-attempt" onClick={() => onAccept(item.attempt!.id)} title={tr(locale, 'Проверка отклонила решение, но ты считаешь его верным', 'La vérification a rejeté la solution, mais tu la considères correcte', 'الفحص رفض الحل، لكن انت شايفو صحيح')}><Icon name="check" size={14} /> {tr(locale, 'Засчитать', 'Valider', 'أجِز')}</button>}<pre>{item.attempt.sourceCode}</pre>{item.attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {uiText("Подход проверен LLM")}</p>}{item.attempt.review ? <ReviewVerdict review={item.attempt.review} /> : item.attempt.output && <pre>{item.attempt.output}</pre>}{item.attempt.console && <ConsolePanel run={item.attempt.console} origin="attempt" language={language} />}</details>
+        ? <details key={`a${item.attempt.id}`} className="timeline-attempt"><summary className={item.attempt.revokedAt ? 'revoked' : item.attempt.passed ? 'passed' : 'not-passed'}><Icon name={item.attempt.revokedAt ? 'refresh' : item.attempt.passed ? 'check' : 'x'} size={14} /> {item.attempt.revokedAt ? tr(locale, `зачёт отменён ${fmt(item.attempt.revokedAt)}`, `validation annulée ${fmt(item.attempt.revokedAt)}`, `الإجازة أُلغيت ${fmt(item.attempt.revokedAt)}`) : item.attempt.passed ? (item.attempt.acceptedAt ? tr(locale, `засчитано преподавателем ${fmt(item.attempt.acceptedAt)}`, `validé par l’enseignant ${fmt(item.attempt.acceptedAt)}`, `أجازه الأستاذ ${fmt(item.attempt.acceptedAt)}`) : uiText("принято")) : uiText("не принято")} · {fmt(item.attempt.createdAt)}</summary>{!credited && !item.attempt.passed && !item.attempt.revokedAt && <button className="ghost small-button accept-attempt" onClick={() => onAccept(item.attempt!.id)} title={tr(locale, 'Проверка отклонила решение, но ты считаешь его верным', 'La vérification a rejeté la solution, mais tu la considères correcte', 'الفحص رفض الحل، لكن انت شايفو صحيح')}><Icon name="check" size={14} /> {tr(locale, 'Засчитать', 'Valider', 'أجِز')}</button>}<pre>{item.attempt.sourceCode}</pre>{item.attempt.grader === 'LLM' && <p className="grader-label"><Icon name="sparkle" size={13} /> {tr(currentLocale(), "Подход проверил помощник", "Démarche vérifiée par l’assistant", "المساعد راجع الطريقة")}</p>}{item.attempt.review ? <ReviewVerdict review={item.attempt.review} /> : item.attempt.output && <pre>{item.attempt.output}</pre>}{item.attempt.console && <ConsolePanel run={item.attempt.console} origin="attempt" language={language} />}</details>
         : <div key={`m${item.message!.id}`} className={`message ${item.message!.role === 'STUDENT' ? 'student' : 'assistant'}`}><Markdown>{item.message!.content}</Markdown><small>{item.message!.role === 'STUDENT' ? uiText("Студент") : uiText("Помощник")} · {fmt(item.message!.createdAt)}</small></div>)}</div>
         : <p className="muted small">{uiText("Попыток не было.")}</p>}
     </div>

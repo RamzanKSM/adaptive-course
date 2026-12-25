@@ -5,6 +5,12 @@ import { currentLocale, tr } from './locale'
 import type { CourseLanguage, Id } from './types'
 import './boardTaskBank.css'
 
+/** The pool a bank task belongs to, in the teacher's words. */
+const modeLabel = (mode: string) => ({
+  NORMAL: tr(currentLocale(), 'урок', 'leçon', 'درس'), RETAKE: tr(currentLocale(), 'повтор темы', 'révision', 'مراجعة'), INTEGRATIVE: tr(currentLocale(), 'задача посложнее', 'tâche intégrative', 'مسألة أصعب'),
+  ATTESTATION: tr(currentLocale(), 'аттестация', 'évaluation', 'تقييم'), ATTESTATION_PRACTICE: tr(currentLocale(), 'тренировочная аттестация', 'évaluation d’entraînement', 'تقييم تدريبي'), HARD: 'hard mode',
+} as Record<string, string>)[mode] ?? mode
+
 interface Entry { id: Id; title: string; statement: string; topic: string; mode: string; active: boolean }
 interface Page { tasks: Entry[]; total: number }
 interface Selection { id: Id; title: string }
@@ -53,7 +59,7 @@ export function BoardTaskBank({ language, selected, onSelect }: { language: Cour
       <ul className="board-bank-results">{page.tasks.map(task => { const on = selected?.id === task.id
         return <li key={task.id} className={on ? 'picked' : ''}>
           <label><input type="radio" name="board-bank-task" checked={on} onChange={() => onSelect({ id: task.id, title: task.title })} />
-            <strong>{task.title}</strong><small>{[task.topic, task.mode, !task.active ? t('Архив', 'Archive', 'الأرشيف') : '', `#${task.id}`].filter(Boolean).join(' · ')}</small></label>
+            <strong>{task.title}</strong><small>{[task.topic, modeLabel(task.mode), !task.active ? t('Архив', 'Archive', 'الأرشيف') : '', `#${task.id}`].filter(Boolean).join(' · ')}</small></label>
           {on && <div className="board-bank-statement"><Markdown>{task.statement}</Markdown></div>}
         </li> })}</ul>
       {(offset > 0 || offset + page.tasks.length < page.total) && <div className="board-bank-pagination">

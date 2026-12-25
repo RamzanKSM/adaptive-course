@@ -147,7 +147,7 @@ export function BoardCallDialog({ call, onStarted }: { call: NonNullable<BoardCu
       <span className="board-call-icon"><Icon name="flag" size={30} /></span>
       <h2 id="board-call-title" className="display small">{uiText("Тебя вызывают к доске")}</h2>
       <p>{uiText("Подойди к компьютеру у доски и нажми «Начать тест» рядом со своим именем.")} {test}</p>
-      <p className="muted small">{uiText("Здесь ничего нажимать не нужно — твой урок на этом компьютере останется открытым.")}</p>
+      <p className="muted small">{tr(currentLocale(), "Здесь ничего нажимать не нужно — твой урок на этом устройстве останется открытым.", "Tu n’as rien à faire ici : ta leçon restera ouverte sur cet appareil.", "ما محتاج تضغط أي حاجة هنا — درسك حيظل مفتوح في الجهاز ده.")}</p>
       {left > 0 && <small className="muted tabular">{uiText("Вызов действует ещё")} {clock(left)}</small>}
     </div>
   </div>
@@ -703,7 +703,8 @@ function StudentGrade({ grade: g, open: initiallyOpen }: { grade: BoardStudentGr
           <pre>{item.answer ?? (item.kind === 'parsons' ? tr(currentLocale(), "(программа не собрана)", "(programme non assemblé)", "(البرنامج ما اتجمع)") : tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)"))}</pre></div>
         {item.extraUsed && <p className="board-report-hint bad">{uiText("В программе есть лишняя строка — та, которую не нужно было использовать.")}</p>}
         {item.passed ? <p className="board-report-hint ok">{uiText("Все проверки пройдены.")}</p>
-          : item.check && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{item.check}</pre></div>}
+          : <>{item.accepted && <p className="board-report-hint ok">{tr(currentLocale(), "Проверка не прошла, но преподаватель засчитал ответ.", "La vérification a échoué, mais l’enseignant a validé la réponse.", "الفحص ما نجح، لكن الأستاذ أجاز الإجابة.")}</p>}
+            {item.check && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{item.check}</pre></div>}</>}
       </div>)}
       <p className="muted small">{isAttestation(g) ? uiText("Правильное решение здесь не показывается — разбери задачу с преподавателем.")
         : uiText("Правильные решения здесь не показываются — эти задачи ещё могут встретиться тебе на уроках. Разбери их с преподавателем или в чате с помощником.")}</p>
@@ -1039,7 +1040,8 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
     const test = await request(() => post<BoardTestSummary>('/admin/board/call', callBody(member)))
     setBusy(null)
     if (!test) return
-    setReload(n => n + 1); setMemberId(member.userId)
+    // The called student is in «Сейчас»; the bar returns to the suggestion so a second click can't call him again.
+    setReload(n => n + 1); setMemberId(null)
     if (attest) { toast({ tone: 'info', icon: 'award', title: tr(currentLocale(), `Вызван на аттестацию: ${member.displayName}`, `Convoqué à l’évaluation : ${member.displayName}`, `تم استدعاء ${member.displayName} للامتحان`), text: uiText("Пусть нажмёт «Начать аттестацию» в своём аккаунте") }); return }
     toast({ tone: 'info', icon: 'flag', title: tr(currentLocale(), `Вызван к доске: ${member.displayName}`, `Convoqué au tableau : ${member.displayName}`, `تم استدعاء ${member.displayName} للسبورة`), text: overview?.settings?.studentStart
       ? tr(currentLocale(), "Пусть нажмёт «Начать тест» на компьютере у доски или в своём аккаунте — вызов действует 5 минут", "Demandez-lui de lancer le test au tableau ou dans son compte : la convocation dure 5 minutes.", "خليه يبدأ الاختبار في كمبيوتر السبورة أو حسابه — الاستدعاء صالح ٥ دقائق.")
@@ -1839,7 +1841,7 @@ function GradeForm({ test, onSave, children }: { children?: ReactNode; test: Boa
         {g}{test.suggestedGrade === g && <span className="sr-only">{uiText("предложено")}</span>}</button>)}
     </div>
     {children}
-    <label>{uiText("Комментарий для студента")}<textarea rows={6} maxLength={1000} value={comment} onChange={e => setComment(e.target.value)} placeholder="Что получилось и что подтянуть — студент увидит это в «Моём прогрессе»" /></label>
+    <label>{uiText("Комментарий для студента")}<textarea rows={6} maxLength={1000} value={comment} onChange={e => setComment(e.target.value)} placeholder="Что получилось и что подтянуть — студент увидит это в разделе «Оценки и план»" /></label>
     {draft && comment.trim() === draft && comment.trim() !== (test.comment ?? '').trim()
       ? <p className="muted small board-comment-draft"><Icon name="sparkle" size={14} /> {uiText("Черновик от нейросети — поправь, если нужно. Студент увидит комментарий только после сохранения.")}</p>
       : draft && comment.trim() !== draft && <button type="button" className="ghost small-button board-comment-draft" onClick={() => setComment(draft)}><Icon name="sparkle" size={14} /> {uiText("Вставить черновик нейросети")}</button>}

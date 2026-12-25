@@ -262,7 +262,13 @@ public class ApiController {
 
     @PostMapping("/auth/login")
     public Map<String, Object> login(@RequestBody Map<String, String> body, HttpServletResponse response) {
-        var rows = db.queryForList("select id,login,password_hash,role,display_name,llm_enabled,hard_mode_allowed,hard_mode_on,ui_locale from users where login=?", body.get("login"));
+        String typed = body.get("login") == null ? "" : body.get("login").strip();
+        var rows = db.queryForList("select id,login,password_hash,role,display_name,llm_enabled,hard_mode_allowed,hard_mode_on,ui_locale from users where login=?", typed);
+        // Phones capitalise the first letter: «Ivanov» finds «ivanov» when no other login differs only in case.
+        if (rows.isEmpty()) {
+            var loose = db.queryForList("select id,login,password_hash,role,display_name,llm_enabled,hard_mode_allowed,hard_mode_on,ui_locale from users where lower(login)=lower(?)", typed);
+            if (loose.size() == 1) rows = loose;
+        }
         if (rows.isEmpty() || !passwords.matches(body.getOrDefault("password", ""), (String) rows.getFirst().get("password_hash")))
             throw bad("INVALID_CREDENTIALS", "Неверный логин или пароль");
         var u = rows.getFirst();
@@ -1438,7 +1444,8 @@ public class ApiController {
         String login = value == null ? "" : value.strip();
         if (login.isEmpty()) throw bad("INVALID_LOGIN", "Логин не может быть пустым");
         if (login.length() > LOGIN_MAX) throw bad("INVALID_LOGIN", "Логин длиннее " + LOGIN_MAX + " символов");
-        if (count("select count(*) from users where login=? and id<>?", login, self == null ? -1 : self) > 0)
+        if (login.chars().anyMatch(Character::isWhitespace)) throw bad("INVALID_LOGIN", "В логине не должно быть пробелов");
+        if (count("select count(*) from users where lower(login)=lower(?) and id<>?", login, self == null ? -1 : self) > 0)
             throw bad("LOGIN_TAKEN", "Логин «" + login + "» уже занят");
         return login;
     }

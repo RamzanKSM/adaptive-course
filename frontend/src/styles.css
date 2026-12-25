@@ -1817,3 +1817,8 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 @media (max-width: 1100px) { .students-desk > .desk-main { min-height: 100vh; } }
 .wheel-stage .wheel-spin, .wheel-stage .wheel-spin:hover:not(:disabled) { background: #ffcf33; color: #1b2230; }
 @media (max-width: 380px) { .lesson-bar .lesson-bar-actions { flex-wrap: wrap; } .lesson-bar-actions > button { flex: 1 1 100%; } }
+
+/* iOS zooms the page into any focused editable text under 16px: keep the code editor at 16px on touch screens. */
+@media (pointer: coarse) {
+  .editor-box .cm-editor .cm-content, .editor-box .cm-editor .cm-gutters { font-size: 16px; }
+}

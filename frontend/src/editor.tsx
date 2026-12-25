@@ -1,6 +1,7 @@
 import { redo } from '@codemirror/commands'
 import { java } from '@codemirror/lang-java'
 import { python } from '@codemirror/lang-python'
+import { indentUnit } from '@codemirror/language'
 import { keymap } from '@uiw/react-codemirror'
 import ReactMarkdown from 'react-markdown'
 import { memo } from 'react'
@@ -9,7 +10,8 @@ import { javaCompletions } from './javaCompletions'
 /** Ctrl+Shift+Z redoes everywhere (CodeMirror binds it only on Linux; Ctrl+Y and ⌘⇧Z on macOS stay). */
 const redoKeys = keymap.of([{ key: 'Ctrl-Shift-z', run: redo, preventDefault: true }])
 // Stable references: a new extensions array on every render would make CodeMirror reconfigure the editor.
-export const EDITOR_EXTENSIONS = { JAVA: [java(), javaCompletions, redoKeys], PYTHON: [python(), redoKeys] }
+// Four spaces, as in the lectures and starter code (CodeMirror's default is two: mixing them gives IndentationError).
+export const EDITOR_EXTENSIONS = { JAVA: [java(), javaCompletions, redoKeys, indentUnit.of('    ')], PYTHON: [python(), redoKeys, indentUnit.of('    ')] }
 /** The editor's text when a task has no starter code. */
 export const FALLBACK_CODE = {
   JAVA: 'public class Solution {\n    public static void main(String[] args) {\n        // Напишите решение здесь\n    }\n}\n',

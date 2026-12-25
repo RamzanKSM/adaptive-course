@@ -981,15 +981,18 @@ class BoardTests implements DisposableBean {
      */
     private List<Map<String, Object>> studentReport(Map<String, Object> t) {
         if (t.get("results_json") == null || t.get("items_json") == null) return List.of();
-        var results = counted(t, results(t));
+        var raw = results(t);
+        var results = counted(t, raw);
         var scores = scores(results, countedAssessment(t, (Map<?, ?>) t.get("assessment")));
         var answers = answers(t);
+        var acceptedKeys = accepted(t);
         var report = new ArrayList<Map<String, Object>>();
         for (var item : items(t)) {
             String kind = (String) item.get("kind");
             if (!BoardItems.ALL.contains(kind)) continue;
             String key = itemKey(item);
-            var result = results.stream().filter(r -> key.equals(itemKey(r))).findFirst().orElse(Map.of());
+            // The real check outcome: an item the teacher accepted is shown as «засчитано преподавателем», not as passed checks.
+            var result = raw.stream().filter(r -> key.equals(itemKey(r))).findFirst().orElse(Map.of());
             double score = scores.getOrDefault(key, 0.0);
             Object answer = answers.get(key);
             String code;
@@ -1003,7 +1006,7 @@ class BoardTests implements DisposableBean {
             } else code = answer instanceof String text && !text.isBlank() ? text : null;
             report.add(obj("kind", kind, "itemKey", key, "title", translations.cachedText((String) item.get("title"), "task-title"), "statement", translations.cachedBoardStatement((String) item.get("statement"), item.get("taskId")), "language", item.get("language"), "answer", code,
                            "verdict", score >= 1 ? BoardAssessment.RIGHT : score > 0 ? BoardAssessment.PARTLY : "неверно", "passed", Boolean.TRUE.equals(result.get("passed")),
-                           "check", result.get("output"), "extraUsed", extraUsed));
+                           "check", result.get("output"), "extraUsed", extraUsed, "accepted", acceptedKeys.contains(key) && !Boolean.TRUE.equals(result.get("passed"))));
         }
         return report;
     }

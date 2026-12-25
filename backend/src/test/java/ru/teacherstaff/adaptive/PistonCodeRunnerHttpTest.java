@@ -26,6 +26,23 @@ class PistonCodeRunnerHttpTest {
     assertFalse(combined.contains("public class Solution"));
   }
 
+  @Test void checkDiagnosticsUseTheStudentsOwnLineNumbers() {
+    String student="import java.util.List;\n\npublic class Solution {\n  static int broken() { return 1 }\n}\n";
+    String harness="import static java.lang.System.out;\npublic class TestHarness {\n  public static void main(String[] a) { out.print(Solution.broken()); }\n}";
+    String[] combined=PistonCodeRunner.combinedSource(student, harness).split("\n", -1);
+    int offset=PistonCodeRunner.solutionLineOffset(student, harness);
+    assertTrue(combined[offset + 4 - 1].contains("return 1 }"), "student line 4 sits at combined line offset+4");
+    assertEquals("Solution.java:4: error: ';' expected\nSolution.java:2: harness",
+        PistonCodeRunner.studentLineNumbers("Solution.java:" + (offset + 4) + ": error: ';' expected\nSolution.java:2: harness", offset));
+  }
+
+  @Test void astCheckTracebackHidesTheInterpreterFrames() {
+    String stderr="Traceback (most recent call last):\n  File \"/piston/jobs/x/test_solution.py\", line 9, in <module>\n    tree = ast.parse(src)\n  File \"/piston/packages/python/3.12.0/lib/python3.12/ast.py\", line 52, in parse\n    return compile(source, filename, mode, flags,\n           ^^^^^^^^^^\n  File \"<unknown>\", line 5\n    distance = speed * hoursround_trip = distance * 2\n               ^^^^^\nSyntaxError: cannot assign to expression";
+    String shown=PistonCodeRunner.studentTraceback(stderr);
+    assertFalse(shown.contains("/piston/"), shown); assertFalse(shown.contains("compile("), shown);
+    assertTrue(shown.contains("Строка 5"), shown); assertTrue(shown.contains("SyntaxError"), shown);
+  }
+
   @Test void encodesNonAsciiJavaSourceAsUnicodeEscapes() {
     assertEquals("System.out.print(\\u0421\\u0443\\u043F\\u044C\\u044F\\u043D);",
         PistonCodeRunner.javaUnicodeEscapes("System.out.print(\"Супьян\");").replace("\"", ""));
@@ -93,6 +110,8 @@ class PistonCodeRunnerHttpTest {
     assertEquals("Превышен лимит памяти.", PistonCodeRunner.limitFeedback(json.readTree("{\"code\":1,\"stderr\":\"MemoryError\"}")));
     assertEquals("Превышен лимит памяти.", PistonCodeRunner.limitFeedback(json.readTree("{\"code\":null,\"message\":\"OOM killed\"}")));
     assertEquals("Превышен лимит памяти.", PistonCodeRunner.limitFeedback(json.readTree("{\"code\":137,\"stderr\":\"\"}")));
+    assertEquals(PistonCodeRunner.OUTPUT_LIMIT, PistonCodeRunner.limitFeedback(json.readTree("{\"code\":null,\"status\":\"OL\",\"message\":\"stdout length exceeded\"}")));
+    assertFalse(PistonCodeRunner.sandboxFailure(json.readTree("{\"run\":{\"status\":\"OL\",\"message\":\"stdout length exceeded\",\"stderr\":\"sandbox keeper received fatal signal 9\"}}")));
   }
 
   @Test void statusUsesPlainHttp11WithoutH2cUpgrade() throws Exception {

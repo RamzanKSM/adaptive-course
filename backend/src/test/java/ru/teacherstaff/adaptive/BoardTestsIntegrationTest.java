@@ -851,7 +851,7 @@ class BoardTestsIntegrationTest {
     assertEquals("Молодец", unchanged.path("comment").asText());
     var report = grades.path("grades").get(0).path("report");
     assertEquals(3, report.size()); assertTrue(adminTest(admin, id).path("reportVisible").asBoolean(), "shown by default");
-    for (var entry : report) assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "answer", "verdict", "passed", "check", "extraUsed"), fields(entry));
+    for (var entry : report) assertEquals(Set.of("kind", "itemKey", "title", "statement", "language", "answer", "verdict", "passed", "check", "extraUsed", "accepted"), fields(entry));
     assertEquals(List.of("parsons", "fix", "code"), List.of(report.get(0).path("kind").asText(), report.get(1).path("kind").asText(), report.get(2).path("kind").asText()));
     assertEquals(List.of("верно", "верно", "частично верно"), List.of(report.get(0).path("verdict").asText(), report.get(1).path("verdict").asText(), report.get(2).path("verdict").asText()));
     assertEquals(assembled(BLOCK), report.get(0).path("answer").asText()); assertFalse(report.get(0).path("extraUsed").asBoolean());

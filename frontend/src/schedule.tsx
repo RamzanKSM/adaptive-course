@@ -39,10 +39,18 @@ export const slotText = (slot: ScheduleSlot) =>
  * The schedule for the teacher's panel: loaded once, then each half minute the class going on now picks its groups for
  * every tab (once per class: the teacher's own choice during it stands).
  */
+export const GROUPS_CHANGED = 'rmzn-groups-changed'
+
 export function useSchedule(request: Request) {
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  useEffect(() => { request(() => api<{ slots: ScheduleSlot[] }>('/admin/schedule')).then(v => { if (v) setSlots(v.slots) }) }, [request])
+  useEffect(() => {
+    const load = () => { request(() => api<{ slots: ScheduleSlot[] }>('/admin/schedule')).then(v => { if (v) setSlots(v.slots) }) }
+    load()
+    // A renamed or merged group is renamed in the schedule on the server too: show it without a reload.
+    window.addEventListener(GROUPS_CHANGED, load)
+    return () => window.removeEventListener(GROUPS_CHANGED, load)
+  }, [request])
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer) }, [])
   const current = slots ? currentSlot(slots, now) : null
   useEffect(() => { if (slots) scheduleNow(current?.key ?? '', current?.slot.groups ?? []) }, [slots, current?.key]) // eslint-disable-line react-hooks/exhaustive-deps

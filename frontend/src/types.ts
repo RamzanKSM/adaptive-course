@@ -219,6 +219,8 @@ export interface BoardSettings { studentStart: boolean; attestationVariant?: str
 export interface BoardReportItem {
   itemKey?: string; kind: BoardItemKind; title: string | null; statement: string | null; language: CourseLanguage; answer: string | null
   verdict: 'верно' | 'частично верно' | 'неверно'; passed: boolean; check: string | null; extraUsed: boolean | null
+  /** The checks rejected the answer, the teacher counted it as right. */
+  accepted?: boolean
 }
 export interface BoardStudentGrade { id: Id; date: string; grade: BoardGrade; comment: string | null; report: BoardReportItem[] | null; format?: BoardFormat }
 export type AssessmentStatus = 'PENDING' | 'DONE' | 'UNAVAILABLE'

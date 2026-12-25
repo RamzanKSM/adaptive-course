@@ -428,7 +428,8 @@ class DiagnosticImporter implements ApplicationRunner {
     }
 
     private void addPythonOutputTask(String title, int difficulty, String action, String expected) {
-        String statement = action + "\n\nНапиши программу в редакторе с помощью `print(...)`. Чтобы `print` не переходил на новую строку, передай ему `end=\"\"`.\n\n" + expectedOutput(expected);
+        // print() ends the line itself; the end="" hint only where the output must stop without a line break.
+        String statement = action + "\n\nНапиши программу в редакторе с помощью `print(...)`." + (expected.endsWith("\n") ? " Каждый `print` сам переходит на новую строку." : " Чтобы `print` не переходил на новую строку, передай ему `end=\"\"`.") + "\n\n" + expectedOutput(expected);
         String test = """
                 import contextlib
                 import io
