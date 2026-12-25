@@ -570,11 +570,11 @@ function StudentPage({ request }: { request: Request }) {
   const ongoing = openId === null ? null : lesson?.practice ? 'practice' : lesson?.retake ? 'retake' : null
   return <>
     {practiceAsk && practiceInfo && <PracticeDialog info={practiceInfo} dates={practiceDates} busy={practiceBusy} onStart={startPractice} onCancel={cancelPractice} />}
-    <HeaderTabs tabs={STUDENT_TABS} active={tab} onSelect={setTab} />
+    <HeaderTabs tabs={STUDENT_TABS} active={tab} onSelect={t => { if (t !== tab) window.scrollTo({ top: 0 }); setTab(t) }} />
     {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.")}</span></div>}
     {ended && !lesson && <div className="lesson-notice" role="status"><Icon name="flag" size={18} /><span>{lessonEndText(ended)}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setEnded(null)}><Icon name="x" size={16} /></button></div>}
     {/* All tabs stay mounted so leaving the lesson does not discard the code in the editor. */}
-    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={!!lesson} ongoing={ongoing} practiceDates={practiceDates} onPractice={askPractice} /></div>
+    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={!!lesson || !!preparing} ongoing={ongoing} practiceDates={practiceDates} onPractice={askPractice} /></div>
     <div hidden={tab !== 'grades'} className={tab === 'grades' ? 'enter' : ''}><GradesView progress={progress} visible={tab === 'grades'} /></div>
     <div hidden={tab !== 'achievements'} className={tab === 'achievements' ? 'enter' : ''}><AchievementsView progress={progress} otherProgress={otherProgress} /></div>
     <div hidden={tab !== 'lesson'} className={tab === 'lesson' ? 'enter' : ''}>

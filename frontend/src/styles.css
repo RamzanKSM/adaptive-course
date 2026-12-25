@@ -1404,6 +1404,8 @@ button.ghost.board-run-button { padding: 9px 16px; border: 2px solid var(--brand
   .board-bar-actions { grid-column: auto; }
   .board-who .avatar, .board-who small { display: none; }
   .board-who b { font-size: 16px; }
+  .board-steps { flex-wrap: nowrap; overflow-x: auto; gap: 4px; }
+  .board-step { padding: 6px 10px; font-size: 15px; flex: none; }
   .board-timer { font-size: 20px; padding: 2px 6px; }
 }
 
