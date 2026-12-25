@@ -260,6 +260,12 @@ public class ApiController {
         return Map.of("code", row.get("code"), "title", row.get("title"), "blockNo", row.get("block_no"));
     }
 
+    /** Wrong passwords per typed login: 10 within 10 minutes lock that login's sign-in until the oldest one ages out. */
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedDeque<Long>> loginFailures = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int LOGIN_FAILURES_MAX = 10;
+    private static final long LOGIN_WINDOW_MS = 10 * 60_000L;
+    private final String DUMMY_HASH = new BCryptPasswordEncoder().encode("not-a-password-" + java.util.UUID.randomUUID());
+
     @PostMapping("/auth/login")
     public Map<String, Object> login(@RequestBody Map<String, String> body, HttpServletResponse response) {
         String typed = body.get("login") == null ? "" : body.get("login").strip();
@@ -269,8 +275,23 @@ public class ApiController {
             var loose = db.queryForList("select id,login,password_hash,role,display_name,llm_enabled,hard_mode_allowed,hard_mode_on,ui_locale from users where lower(login)=lower(?)", typed);
             if (loose.size() == 1) rows = loose;
         }
-        if (rows.isEmpty() || !passwords.matches(body.getOrDefault("password", ""), (String) rows.getFirst().get("password_hash")))
+        String key = typed.toLowerCase(java.util.Locale.ROOT);
+        long now = System.currentTimeMillis();
+        var failures = loginFailures.get(key);
+        if (failures != null && failures.size() >= LOGIN_FAILURES_MAX && now - failures.peekFirst() < LOGIN_WINDOW_MS) {
+            log.info("Sign-in of {} refused: {} wrong passwords within {} min", typed, failures.size(), LOGIN_WINDOW_MS / 60_000);
+            throw bad("LOGIN_LOCKED", "Слишком много неверных паролей подряд. Подожди 10 минут или попроси преподавателя сменить пароль");
+        }
+        // An unknown login costs the same bcrypt check: the answer time does not tell which logins exist.
+        boolean ok = passwords.matches(body.getOrDefault("password", ""), rows.isEmpty() ? DUMMY_HASH : (String) rows.getFirst().get("password_hash")) && !rows.isEmpty();
+        if (!ok) {
+            var list = loginFailures.computeIfAbsent(key, k -> new java.util.concurrent.ConcurrentLinkedDeque<>());
+            list.addLast(now);
+            while (!list.isEmpty() && now - list.peekFirst() >= LOGIN_WINDOW_MS) list.pollFirst();
+            while (list.size() > LOGIN_FAILURES_MAX) list.pollFirst();
             throw bad("INVALID_CREDENTIALS", "Неверный логин или пароль");
+        }
+        loginFailures.remove(key);
         var u = rows.getFirst();
         if ("STUDENT".equals(u.get("role"))) LogContext.student(u.get("id"), u.get("login"));
         else LogContext.admin(u.get("login"));

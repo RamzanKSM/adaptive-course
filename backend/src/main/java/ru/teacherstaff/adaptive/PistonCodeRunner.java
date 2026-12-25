@@ -148,6 +148,9 @@ class PistonCodeRunner {
             skipCode = false;
             kept.add(studentFrame(line));
         }
+        // Every frame was the platform's: a bare «Traceback (most recent call last):» header only confuses.
+        if (!kept.isEmpty() && kept.getFirst().startsWith("Traceback") && kept.stream().noneMatch(l -> l.stripLeading().startsWith("Строка ")))
+            kept.removeFirst();
         return String.join("\n", kept).strip();
     }
 

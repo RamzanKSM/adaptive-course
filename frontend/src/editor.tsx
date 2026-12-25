@@ -2,7 +2,7 @@ import { redo } from '@codemirror/commands'
 import { java } from '@codemirror/lang-java'
 import { python } from '@codemirror/lang-python'
 import { indentUnit } from '@codemirror/language'
-import { keymap } from '@uiw/react-codemirror'
+import { EditorView, keymap } from '@uiw/react-codemirror'
 import ReactMarkdown from 'react-markdown'
 import { memo } from 'react'
 import { javaCompletions } from './javaCompletions'
@@ -11,7 +11,10 @@ import { javaCompletions } from './javaCompletions'
 const redoKeys = keymap.of([{ key: 'Ctrl-Shift-z', run: redo, preventDefault: true }])
 // Stable references: a new extensions array on every render would make CodeMirror reconfigure the editor.
 // Four spaces, as in the lectures and starter code (CodeMirror's default is two: mixing them gives IndentationError).
-export const EDITOR_EXTENSIONS = { JAVA: [java(), javaCompletions, redoKeys, indentUnit.of('    ')], PYTHON: [python(), redoKeys, indentUnit.of('    ')] }
+// On a phone a long line (e.g. «public static void main(String[] args)») wraps instead of hiding past the edge.
+const narrow = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 600px)').matches
+const wrap = narrow ? [EditorView.lineWrapping] : []
+export const EDITOR_EXTENSIONS = { JAVA: [java(), javaCompletions, redoKeys, indentUnit.of('    '), ...wrap], PYTHON: [python(), redoKeys, indentUnit.of('    '), ...wrap] }
 /** The editor's text when a task has no starter code. */
 export const FALLBACK_CODE = {
   JAVA: 'public class Solution {\n    public static void main(String[] args) {\n        // Напишите решение здесь\n    }\n}\n',
