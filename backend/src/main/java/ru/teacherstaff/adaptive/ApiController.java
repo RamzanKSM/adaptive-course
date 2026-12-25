@@ -280,7 +280,7 @@ public class ApiController {
         var failures = loginFailures.get(key);
         if (failures != null && failures.size() >= LOGIN_FAILURES_MAX && now - failures.peekFirst() < LOGIN_WINDOW_MS) {
             log.info("Sign-in of {} refused: {} wrong passwords within {} min", typed, failures.size(), LOGIN_WINDOW_MS / 60_000);
-            throw bad("LOGIN_LOCKED", "Слишком много неверных паролей подряд. Подожди 10 минут или попроси преподавателя сменить пароль");
+            throw bad("LOGIN_LOCKED", "Слишком много неверных паролей подряд. Подожди 10 минут или попроси преподавателя задать новый пароль");
         }
         // An unknown login costs the same bcrypt check: the answer time does not tell which logins exist.
         boolean ok = passwords.matches(body.getOrDefault("password", ""), rows.isEmpty() ? DUMMY_HASH : (String) rows.getFirst().get("password_hash")) && !rows.isEmpty();
@@ -1147,7 +1147,8 @@ public class ApiController {
     public ResponseEntity<?> attempt(@RequestBody Map<String, Object> body, HttpServletRequest r) {
         long received = System.nanoTime();
         long u = learner(r);
-        long task = ((Number) body.get("taskId")).longValue();
+        if (!(body.get("taskId") instanceof Number taskNumber)) throw bad("INVALID_REQUEST", "Неверный формат запроса");
+        long task = taskNumber.longValue();
         var taskRows = db.queryForList("select test_source,active,language,goal_json,title,statement,starter_code,skill_code from tasks where id=?", task);
         Language lang = taskRows.isEmpty() ? Language.JAVA : Language.of(taskRows.getFirst().get("language"));
         var l = active(u, lang);
@@ -2148,6 +2149,8 @@ public class ApiController {
         if (db.update("update users set password_hash=? where id=? and role='STUDENT'", passwords.encode(password), id) == 0)
             throw bad("STUDENT_NOT_FOUND", "Студент не найден");
         int sessions = db.update("delete from sessions where user_id=?", id);
+        // A new password set by the teacher also lifts a sign-in lock after wrong passwords.
+        db.queryForList("select login from users where id=?", String.class, id).forEach(l -> loginFailures.remove(l.toLowerCase(java.util.Locale.ROOT)));
         log.info("Password changed for student {} by admin {}; {} session(s) closed", id, uid(r), sessions);
         return Map.of("id", id, "sessionsClosed", sessions);
     }
