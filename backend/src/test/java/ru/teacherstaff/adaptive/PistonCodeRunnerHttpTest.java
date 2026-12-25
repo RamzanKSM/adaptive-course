@@ -34,6 +34,8 @@ class PistonCodeRunnerHttpTest {
     assertTrue(combined[offset + 4 - 1].contains("return 1 }"), "student line 4 sits at combined line offset+4");
     assertEquals("Solution.java:4: error: ';' expected\nSolution.java:2: harness",
         PistonCodeRunner.studentLineNumbers("Solution.java:" + (offset + 4) + ": error: ';' expected\nSolution.java:2: harness", offset));
+    assertEquals("Exception in thread \"main\" java.lang.ArithmeticException: / by zero\n\tat Solution.answer(Solution.java:4)",
+        PistonCodeRunner.studentLineNumbers("Exception in thread \"main\" java.lang.ArithmeticException: / by zero\n\tat Solution.answer(Solution.java:" + (offset + 4) + ")\n\tat Solution.main(Solution.java:3)", offset));
   }
 
   @Test void astCheckTracebackHidesTheInterpreterFrames() {

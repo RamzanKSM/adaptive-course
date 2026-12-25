@@ -1,7 +1,7 @@
 import { BoardTaskBank } from './boardTaskBank'
 import { AttestationPulse, CheckpointBanner, checkpointEndedText } from './attestationCheckpoint'
 import './board-controls.css'
-import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
+import { checkText, currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { saveLocale } from './profile'
 import { splitStatement, withoutShownCode } from './lecture'
 import { uiText } from './uiText'
@@ -310,6 +310,9 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const [replaced, setReplaced] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
   const [addedNotice, setAddedNotice] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
   const [removedNotice, setRemovedNotice] = useState<{ kinds: BoardItemKind[]; n: number } | null>(null)
+  const seenItems = useRef<typeof items | null>(null)
+  useEffect(() => { if (!addedNotice) return; const timer = setTimeout(() => setAddedNotice(null), 10_000); return () => clearTimeout(timer) }, [addedNotice])
+  useEffect(() => { if (!removedNotice) return; const timer = setTimeout(() => setRemovedNotice(null), 10_000); return () => clearTimeout(timer) }, [removedNotice])
   useEffect(() => {
     const next = test.revision ?? 0
     if (next === revision.current || !test.items?.length) return
@@ -318,7 +321,10 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     setFinishRevision(null)
     setFinishStyle([])
     setStyleRuns({})
-    const before = new Set(items.map(itemKey))
+    // Compared with the items of the previous revision (a ref): the state captured here could lag behind and report
+    // the same added item again on every later revision (autosave, polling) — the notices piled up on the board.
+    const before = new Set((seenItems.current ?? items).map(itemKey))
+    seenItems.current = test.items
     const replacedItems = test.items.filter(i => before.has(itemKey(i)) && (i.replacedRevision ?? 0) > previousRevision)
     const added = test.items.filter(i => !before.has(itemKey(i)))
     const after = new Set(test.items.map(itemKey))
@@ -704,7 +710,7 @@ function StudentGrade({ grade: g, open: initiallyOpen }: { grade: BoardStudentGr
         {item.extraUsed && <p className="board-report-hint bad">{uiText("В программе есть лишняя строка — та, которую не нужно было использовать.")}</p>}
         {item.passed ? <p className="board-report-hint ok">{uiText("Все проверки пройдены.")}</p>
           : <>{item.accepted && <p className="board-report-hint ok">{tr(currentLocale(), "Проверка не прошла, но преподаватель засчитал ответ.", "La vérification a échoué, mais l’enseignant a validé la réponse.", "الفحص ما نجح، لكن الأستاذ أجاز الإجابة.")}</p>}
-            {item.check && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{item.check}</pre></div>}</>}
+            {item.check && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{checkText(item.check)}</pre></div>}</>}
       </div>)}
       <p className="muted small">{isAttestation(g) ? uiText("Правильное решение здесь не показывается — разбери задачу с преподавателем.")
         : uiText("Правильные решения здесь не показываются — эти задачи ещё могут встретиться тебе на уроках. Разбери их с преподавателем или в чате с помощником.")}</p>
@@ -1042,6 +1048,8 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
     if (!test) return
     // The called student is in «Сейчас»; the bar returns to the suggestion so a second click can't call him again.
     setReload(n => n + 1); setMemberId(null)
+    // A bank story is for one student: the next call picks again (it was just shown to the whole class).
+    if (source === 'bank') setBankTask(null)
     if (attest) { toast({ tone: 'info', icon: 'award', title: tr(currentLocale(), `Вызван на аттестацию: ${member.displayName}`, `Convoqué à l’évaluation : ${member.displayName}`, `تم استدعاء ${member.displayName} للامتحان`), text: uiText("Пусть нажмёт «Начать аттестацию» в своём аккаунте") }); return }
     toast({ tone: 'info', icon: 'flag', title: tr(currentLocale(), `Вызван к доске: ${member.displayName}`, `Convoqué au tableau : ${member.displayName}`, `تم استدعاء ${member.displayName} للسبورة`), text: overview?.settings?.studentStart
       ? tr(currentLocale(), "Пусть нажмёт «Начать тест» на компьютере у доски или в своём аккаунте — вызов действует 5 минут", "Demandez-lui de lancer le test au tableau ou dans son compte : la convocation dure 5 minutes.", "خليه يبدأ الاختبار في كمبيوتر السبورة أو حسابه — الاستدعاء صالح ٥ دقائق.")
@@ -1439,11 +1447,11 @@ function BoardTestItems({ test, onReplace, onRemove, onAccept }: { test: BoardAd
                 <div><small>{uiText("Код студента")}</small><pre>{test.answers?.[itemKey(item)] || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
                 <div><small>{uiText("Эталонное решение")}</small><pre>{item.reference || '—'}</pre></div>
               </div>
-              <div className="board-code"><small>{uiText("Проверка")}</small><pre>{check ? check.feedback || check.output || (check.passed ? tr(currentLocale(), "Все проверки пройдены.", "Toutes les vérifications sont réussies.", "كل الفحوصات نجحت.") : '—') : tr(currentLocale(), "Ещё не проверено.", "Pas encore vérifié.", "لسه ما اتفحص.")}</pre></div>
+              <div className="board-code"><small>{uiText("Проверка")}</small><pre>{check ? checkText(check.feedback || check.output) || (check.passed ? tr(currentLocale(), "Все проверки пройдены.", "Toutes les vérifications sont réussies.", "كل الفحوصات نجحت.") : '—') : tr(currentLocale(), "Ещё не проверено.", "Pas encore vérifié.", "لسه ما اتفحص.")}</pre></div>
             </>
             : <div className="compare-grid">
               <div><small>{uiText("Код студента")}</small><pre>{test.answers?.[itemKey(item)] || tr(currentLocale(), "(пусто)", "(vide)", "(فارغ)")}</pre></div>
-              <div><small>{uiText("Проверка")}</small><pre>{check ? check.feedback || check.output || (check.passed ? tr(currentLocale(), "Все проверки пройдены.", "Toutes les vérifications sont réussies.", "كل الفحوصات نجحت.") : '—') : tr(currentLocale(), "Ещё не проверено.", "Pas encore vérifié.", "لسه ما اتفحص.")}</pre></div>
+              <div><small>{uiText("Проверка")}</small><pre>{check ? checkText(check.feedback || check.output) || (check.passed ? tr(currentLocale(), "Все проверки пройдены.", "Toutes les vérifications sont réussies.", "كل الفحوصات نجحت.") : '—') : tr(currentLocale(), "Ещё не проверено.", "Pas encore vérifié.", "لسه ما اتفحص.")}</pre></div>
             </div>}
       </BoardItemBlock>
     })}
@@ -1569,7 +1577,7 @@ function BoardItemBlock({ id, labelledBy, hidden, item, check, explanation, atte
     <p className="muted small board-item-ref">{item.title && <><b>{item.title}</b> · </>}{[!attestation && tr(currentLocale(), `вес ${KIND[item.kind]?.weight ?? '—'}`, `poids ${KIND[item.kind]?.weight ?? '—'}`, `الوزن ${KIND[item.kind]?.weight ?? '—'}`), topic && tr(currentLocale(), `тема: ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`, `notion : ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`, `الموضوع: ${topic}${item.zone === 'minimum' ? uiText(" (минимум)") : item.zone === 'above' ? uiText(" (выше минимума)") : ''}`), item.difficulty != null && tr(currentLocale(), `сложность ${item.difficulty}`, `difficulté ${item.difficulty}`, `الصعوبة ${item.difficulty}`),
       item.externalKey ?? (item.taskId != null ? tr(currentLocale(), `задача #${item.taskId}`, `exercice #${item.taskId}`, `التمرين #${item.taskId}`) : null), item.replacedTaskIds?.length && tr(currentLocale(), `заменено: ${item.replacedTaskIds.length}`, `remplacés : ${item.replacedTaskIds.length}`, `اتبدل: ${item.replacedTaskIds.length}`)].filter(Boolean).join(' · ')}</p>
     {children}
-    {item.kind !== 'code' && check && (check.feedback || check.output) && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{check.feedback || check.output}</pre></div>}
+    {item.kind !== 'code' && check && (check.feedback || check.output) && <div className="board-code"><small>{uiText("Проверка")}</small><pre>{checkText(check.feedback || check.output)}</pre></div>}
     {check?.console && <ConsolePanel run={check.console} origin="attempt" language={item.language ?? 'JAVA'} />}
     {explanation && <div className={`board-llm-item ${verdictTone(explanation.verdict)}`}><b><Icon name="sparkle" size={14} /> {explanation.verdict}</b><p>{explanation.explanation}</p></div>}
   </div>
@@ -1859,7 +1867,7 @@ function GradeForm({ test, onSave, children }: { children?: ReactNode; test: Boa
     <label className="board-report-toggle"><input type="checkbox" checked={report} onChange={e => setReport(e.target.checked)} />
       <span><b>{uiText("Показать студенту разбор")}</b><small>{uiText("Во вкладке студента «Оценки и план»: по каждому заданию условие, его код, «верно / частично / не верно» и сообщение проверки. Без эталона, описания ошибки, баллов и пояснений LLM.")}</small></span></label>
     <div className="pair-form-actions">
-      <button className="primary" disabled={saving || !changed}>{saving ? <><span className="spinner" aria-hidden="true" /> {uiText("Сохраняем…")}</> : test.finalGrade ? uiText("Сохранить изменения") : uiText("Поставить оценку")}</button>
+      <button className="primary" disabled={saving || !changed || (!grade && !test.finalGrade)} title={!grade && !test.finalGrade ? tr(currentLocale(), "Сначала выбери оценку", "Choisis d’abord une note", "اختار الدرجة أولاً") : undefined}>{saving ? <><span className="spinner" aria-hidden="true" /> {uiText("Сохраняем…")}</> : test.finalGrade ? uiText("Сохранить изменения") : uiText("Поставить оценку")}</button>
       <span className="muted small">{test.finalGrade ? tr(currentLocale(), `Сейчас: ${test.finalGrade}${test.gradedAt ? ` · ${dayTime(test.gradedAt)}` : ''}`, `Actuellement : ${test.finalGrade}${test.gradedAt ? ` · ${dayTime(test.gradedAt)}` : ''}`, `حالياً: ${test.finalGrade}${test.gradedAt ? ` · ${dayTime(test.gradedAt)}` : ''}`) : uiText("Оценка пока не выставлена — студент ничего не видит.")}</span>
     </div>
   </form>

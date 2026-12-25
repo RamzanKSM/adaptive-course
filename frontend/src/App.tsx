@@ -4,7 +4,7 @@ import { checkCodeStyle, type StyleWarning } from './codeStyle'
 import { CodeStyleWarnings } from './CodeStyleWarnings'
 import { lessonEditActivity } from './lessonEditActivity'
 import { createContext, FormEvent, KeyboardEvent, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { currentLocale, LocaleSwitch, tr, useLocale } from './locale'
+import { checkText, currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import CodeMirror from '@uiw/react-codemirror'
 import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { HeaderContext, HeaderTabs, Route, RouteMark } from './header'
@@ -70,10 +70,12 @@ const lessonEndText = ({ reason, minutes }: LessonEnd) => {
 /** Adds the course to a student API path; the backend treats a missing value as Java. */
 const withCourse = (path: string, language: CourseLanguage) => `${path}${path.includes('?') ? '&' : '?'}language=${language}`
 const LANGUAGE_KEY = 'rmzn.language'
-const storedLanguage = (): CourseLanguage | null => {
-  try { const value = localStorage.getItem(LANGUAGE_KEY); return value === 'JAVA' || value === 'PYTHON' ? value : null } catch { return null }
+// Per user: on a shared classroom PC a new student must get «Что будем учить?», not the previous student's course.
+const storedLanguage = (userId?: Id | null): CourseLanguage | null => {
+  if (userId == null) return null
+  try { const value = localStorage.getItem(`${LANGUAGE_KEY}:${userId}`); return value === 'JAVA' || value === 'PYTHON' ? value : null } catch { return null }
 }
-const storeLanguage = (language: CourseLanguage) => { try { localStorage.setItem(LANGUAGE_KEY, language) } catch { /* private mode: choice lasts for this page only */ } }
+const storeLanguage = (userId: Id | null | undefined, language: CourseLanguage) => { if (userId == null) return; try { localStorage.setItem(`${LANGUAGE_KEY}:${userId}`, language) } catch { /* private mode: choice lasts for this page only */ } }
 
 const Spinner = () => <span className="spinner" aria-hidden="true" />
 
@@ -119,8 +121,9 @@ function Shell() {
   /** Bumped when another user signs in through the re-login form: the pages mount afresh. */
   const [epoch, setEpoch] = useState(0)
   const detectStation = useCallback(() => (stationToken() ? api<unknown>('/station/current').then(() => true, () => false) : Promise.resolve(false)).then(found => { setStation(found); setStationLogin(false); return found }), [])
-  const [language, setLanguage] = useState<CourseLanguage | null>(storedLanguage)
-  const chooseLanguage = (value: CourseLanguage) => { storeLanguage(value); setLanguage(value); window.scrollTo({ top: 0 }) }
+  const [picked, setPicked] = useState<{ user: Id | null; language: CourseLanguage } | null>(null)
+  const language = picked && picked.user === (me?.id ?? null) ? picked.language : storedLanguage(me?.id)
+  const chooseLanguage = (value: CourseLanguage) => { storeLanguage(me?.id, value); setPicked({ user: me?.id ?? null, language: value }); window.scrollTo({ top: 0 }) }
   const isStudent = me?.role === 'STUDENT'
   // The accent palette follows the course; the login screen and the teacher view keep the default one.
   useEffect(() => {
@@ -1040,7 +1043,7 @@ function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, con
           ? <OutputCompare mismatch={attempt.mismatch} />
           : <>
             {!passed && <p className="muted small">{uiText("Посмотри на вывод проверки ниже или спроси помощника, где искать ошибку.")}</p>}
-            {attempt.output && <pre>{attempt.output}</pre>}
+            {attempt.output && <pre>{checkText(attempt.output)}</pre>}
           </>}
       {!passed && onAskAssistant && <button type="button" className="ghost small-button ask-assistant" onClick={ask}><Icon name="chat" size={15} /> {uiText("Разобрать с помощником")}</button>}
     </div>}

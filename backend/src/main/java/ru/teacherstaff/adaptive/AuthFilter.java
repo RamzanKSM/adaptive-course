@@ -54,6 +54,8 @@ public class AuthFilter extends OncePerRequestFilter {
         c.setPath("/api");
         c.setMaxAge((int) lifetime.toSeconds());
         c.setSecure(secure);
+        // A cross-site form can't post with the session (body-less POSTs like /lessons/start don't need JSON).
+        c.setAttribute("SameSite", "Lax");
         return c;
     }
 

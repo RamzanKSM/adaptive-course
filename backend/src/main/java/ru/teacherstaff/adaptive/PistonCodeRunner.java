@@ -210,6 +210,10 @@ class PistonCodeRunner {
      */
     static String studentLineNumbers(String diagnostic, int offset) {
         if (diagnostic == null || offset <= 0) return diagnostic;
+        // Stack frames inside the hidden harness («at TestHarness.main(Solution.java:14)») mean nothing to the student.
+        var harnessFrame = Pattern.compile("^\\s*at .*\\(Solution\\.java:(\\d+)\\)\\s*$");
+        diagnostic = diagnostic.lines().filter(l -> { var f = harnessFrame.matcher(l); return !f.matches() || Integer.parseInt(f.group(1)) > offset; })
+                .collect(java.util.stream.Collectors.joining("\n"));
         var m = Pattern.compile("(Solution\\.java:)(\\d+)").matcher(diagnostic);
         var out = new StringBuilder();
         while (m.find()) {

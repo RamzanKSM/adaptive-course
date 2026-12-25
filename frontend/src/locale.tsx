@@ -29,3 +29,12 @@ export function LocaleSwitch({ preserveState = false, save }: { preserveState?: 
   const setLocale = (next: Locale, keep: boolean) => { if (save) save(next).then(() => apply(next, keep), () => {}); else apply(next, keep) }
   return <label className="ui-locale"><span className="sr-only">{tr(locale, 'Язык интерфейса', 'Langue de l’interface', 'لغة الواجهة')}</span><select value={locale} onChange={e => { const next = e.target.value as Locale; if (next === locale) return; if (preserveState || window.confirm(tr(next, "При смене языка страница обновится. Несохранённые данные форм будут потеряны. Продолжить?", "Changer de langue recharge la page. Les données non enregistrées des formulaires seront perdues. Continuer ?", "تغيير اللغة حيعيد تحميل الصفحة. البيانات غير المحفوظة في النماذج حتضيع. نواصل؟"))) setLocale(next, preserveState); else e.currentTarget.value = locale }}><option value="ru">Русский</option><option value="fr">Français</option><option value="ar-SD">العربية السودانية</option></select></label>
 }
+
+/** Fixed check verdicts the server sends in Russian; the rest of a check message is translated by the server or quotes code. */
+export function checkText(text: string): string
+export function checkText(text: string | null | undefined): string | null | undefined
+export function checkText(text: string | null | undefined) {
+  if (text === 'Решение прошло скрытые проверки') return tr(currentLocale(), text, 'La solution a passé les vérifications cachées', 'الحل نجح في الفحوصات المخفية')
+  if (text === 'Программа печатает слишком много — проверь, нет ли бесконечного цикла.') return tr(currentLocale(), text, 'Le programme affiche trop de texte : vérifie qu’il n’y a pas de boucle infinie.', 'البرنامج بيطبع كتير شديد — اتأكد ما في حلقة لا نهائية.')
+  return text
+}

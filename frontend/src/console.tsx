@@ -1,5 +1,5 @@
 import { forwardRef } from 'react'
-import { tr, useLocale, type Locale } from './locale'
+import { checkText, tr, type Locale, useLocale } from './locale'
 import { Icon } from './fx'
 import type { ConsoleRun, CourseLanguage } from './types'
 
@@ -41,7 +41,7 @@ export const ConsolePanel = forwardRef<HTMLElement, { run: ConsoleRun; origin: C
     {run.status === 'NO_MAIN'
       ? <p className="console-note">{tr(locale, "В программе нет метода", "Le programme n’a pas de méthode", "البرنامج ما فيهو الدالة")} <code>main</code> {tr(locale, "— запускать нечего. Проверка сама вызовет твои методы с разными данными.", "— rien à exécuter. La vérification appellera tes méthodes avec différentes données.", "— ما في شي يتشغل. الفحص حينادي دوالك ببيانات مختلفة.")}</p>
       : run.status !== 'UNAVAILABLE' && <pre className="console-out">{printed ? <Output text={printed} /> : <span className="console-empty">{tr(locale, "Программа ничего не вывела", "Le programme n’a rien affiché", "البرنامج ما طبع أي حاجة")}</span>}</pre>}
-    {run.error && <pre className="console-error">{run.error}</pre>}
+    {run.error && <pre className="console-error">{checkText(run.error)}</pre>}
     {(printed || run.truncated) && run.status !== 'NO_MAIN' && <footer className="console-foot">
       {run.truncated ? <span>{tr(locale, "Вывод слишком длинный — показано начало.", "La sortie est trop longue : seul le début est affiché.", "الناتج طويل شديد — ظاهر الجزء الأول.")}</span>
         : printed.endsWith('\n') ? <span><b>↵</b> {tr(locale, "вывод заканчивается переводом строки", "la sortie se termine par un saut de ligne", "الناتج بنتهي بسطر جديد")}</span> : <span>{tr(locale, "без перевода строки в конце", "sans saut de ligne à la fin", "بدون سطر جديد في النهاية")}</span>}

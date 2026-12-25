@@ -370,10 +370,18 @@ public class ApiController {
         return obj("lesson", active(uid(r), Language.parse(language)));
     }
 
+    /** One lesson start at a time per student: parallel clicks/tabs got the same lesson or a 500 on the unique index. */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Object> startLocks = new java.util.concurrent.ConcurrentHashMap<>();
+
     @PostMapping("/lessons/start")
     public Map<String, Object> start(@RequestParam(name = "language", required = false) String language, HttpServletRequest r) {
         long u = learner(r);
-        Language lang = Language.parse(language);
+        synchronized (startLocks.computeIfAbsent(u, k -> new Object())) {
+            return startLocked(u, Language.parse(language));
+        }
+    }
+
+    private Map<String, Object> startLocked(long u, Language lang) {
         requireDiagnostic(u, lang);
         var current = active(u, lang);
         if (current != null) return Map.of("lesson", current);
@@ -2652,6 +2660,20 @@ class Errors {
         try (var in = new org.springframework.core.io.ClassPathResource("server-error-messages.json").getInputStream()) {
             fixedMessages = Set.copyOf(json.readValue(in, new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}));
         }
+    }
+
+    /** A row asked by id that isn't there (e.g. another student's lesson id): 404, not 500. */
+    @ExceptionHandler(org.springframework.dao.EmptyResultDataAccessException.class)
+    ResponseEntity<?> missing(org.springframework.dao.EmptyResultDataAccessException e) {
+        log.info("Rejected request: NOT_FOUND ({})", e.getMessage());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "NOT_FOUND", "message", translations.text("Не найдено", "system-error", List.of())));
+    }
+
+    /** A body field of the wrong type ({"answers":"x"}, a taskId that isn't a number): 400, not 500. */
+    @ExceptionHandler({ClassCastException.class, NumberFormatException.class})
+    ResponseEntity<?> malformed(RuntimeException e) {
+        log.warn("Rejected malformed request: {}", e.toString());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "INVALID_REQUEST", "message", translations.text("Неверный формат запроса", "system-error", List.of())));
     }
 
     @ExceptionHandler(ApiError.class)
