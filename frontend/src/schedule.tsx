@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, post, remove } from './api'
 import { Icon } from './fx'
 import { groupsOf, groupTitle, groupValue, NO_GROUP, scheduleNow, useGroupFilter } from './groups'
@@ -83,6 +83,9 @@ export function ScheduleEditor({ request, groups, slots, onChange }: { request: 
   const locale = currentLocale()
   const [form, setForm] = useState<{ weekday: number; start: string; end: string; language: CourseLanguage | ''; groups: string[] }>({ weekday: 1, start: '09:00', end: '10:30', language: '', groups: [] })
   const [busy, setBusy] = useState(false)
+  // No classes yet: the card opens by itself once, so the form to add the first one is in view.
+  const box = useRef<HTMLDetailsElement>(null), opened = useRef(false)
+  useEffect(() => { if (slots && !opened.current) { opened.current = true; if (slots.length === 0 && box.current) box.current.open = true } }, [slots])
   const toggle = useCallback((g: string) => setForm(f => ({ ...f, groups: f.groups.includes(g) ? f.groups.filter(x => x !== g) : [...f.groups, g] })), [])
   async function add(e: FormEvent) {
     e.preventDefault(); setBusy(true)
@@ -95,7 +98,7 @@ export function ScheduleEditor({ request, groups, slots, onChange }: { request: 
     const value = await request(() => remove<{ slots: ScheduleSlot[] }>(`/admin/schedule/${slot.id}`))
     if (value) onChange(value.slots)
   }
-  return <details className="card schedule-card enter">
+  return <details ref={box} className="card schedule-card enter">
     <summary className="card-title"><span className="chip-icon"><Icon name="clock" size={16} /></span> {tr(locale, 'Расписание пар', 'Emploi du temps', 'جدول الحصص')}
       <small className="muted">{slots ? tr(locale, `пар в неделю: ${slots.length}`, `séances par semaine : ${slots.length}`, `حصص في الأسبوع: ${slots.length}`) : ''}</small></summary>
     <p className="muted small">{tr(locale, 'Каждую неделю одинаково, время московское. Во время пары и за 15 минут до неё группа выбирается во всех вкладках сама. Несколько групп — пара всей группой.', 'Identique chaque semaine, heure de Moscou. Pendant une séance et 15 minutes avant, le groupe est choisi tout seul dans tous les onglets. Plusieurs groupes : séance du groupe entier.', 'نفس الشي كل أسبوع، بتوقيت موسكو. أثناء الحصة وقبلها بربع ساعة المجموعة بتتختار براها في كل التبويبات. أكتر من مجموعة يعني حصة للمجموعة كلها.')}</p>

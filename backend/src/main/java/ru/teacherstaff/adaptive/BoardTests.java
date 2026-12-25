@@ -1711,7 +1711,11 @@ class BoardTests implements DisposableBean {
         // longest ago; one of the three oldest at random — stable until a test is called, so the polling page does not flicker.
         var pool = members.stream().filter(m -> ((Number) m.get("session_participant")).intValue() == 1).map(m -> ((Number) m.get("id")).longValue()).filter(u -> !busy.contains(u)).toList();
         if (pool.stream().anyMatch(present::contains)) pool = pool.stream().filter(present::contains).toList();
-        var oldest = pool.stream().sorted(Comparator.comparing((Long u) -> (String) history.getOrDefault(u, new Object[]{null, 0, null})[0], Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(u -> u)).limit(3).toList();
+        // Never tested come first: while there are any, the pick is among them only (a student who has just answered is not
+        // suggested again because he is «one of the three oldest» of a small class).
+        var never = pool.stream().filter(u -> history.getOrDefault(u, new Object[]{null, 0, null})[0] == null).sorted().toList();
+        var oldest = !never.isEmpty() ? never
+                : pool.stream().sorted(Comparator.comparing((Long u) -> (String) history.getOrDefault(u, new Object[]{null, 0, null})[0], Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(u -> u)).limit(3).toList();
         long seed = Objects.hash(name, lang.name(), db.queryForObject("select coalesce(max(id),0) from board_tests", Long.class), ProgressAnalytics.day(now));
         Long suggestion = oldest.isEmpty() ? null : oldest.get(new SplittableRandom(seed).nextInt(oldest.size()));
         var active = db.queryForList("select id from board_tests where group_name=? and language=? and (status in ('CALLED','STARTED') or called_at>=? or (status='FINISHED' and final_grade is null)) order by called_at desc,id desc",

@@ -574,7 +574,7 @@ function StudentPage({ request }: { request: Request }) {
     {idleWarning && openId !== null && <div className="lesson-notice warn" role="alert"><Icon name="clock" size={18} /><span>{uiText("Урок завершится через 3 минуты без активности. Продолжи писать код, запусти или отправь решение либо напиши помощнику.")}</span></div>}
     {ended && !lesson && <div className="lesson-notice" role="status"><Icon name="flag" size={18} /><span>{lessonEndText(ended)}</span><button className="flash-close" aria-label={uiText("Скрыть сообщение")} onClick={() => setEnded(null)}><Icon name="x" size={16} /></button></div>}
     {/* All tabs stay mounted so leaving the lesson does not discard the code in the editor. */}
-    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={openId !== null} ongoing={ongoing} practiceDates={practiceDates} onPractice={askPractice} /></div>
+    <div hidden={tab !== 'topics'} className={tab === 'topics' ? 'enter' : ''}><TopicsView progress={progress} onModeChange={changeMode} modeBusy={modeBusy} onRetake={startRetake} lessonOpen={!!lesson} ongoing={ongoing} practiceDates={practiceDates} onPractice={askPractice} /></div>
     <div hidden={tab !== 'grades'} className={tab === 'grades' ? 'enter' : ''}><GradesView progress={progress} visible={tab === 'grades'} /></div>
     <div hidden={tab !== 'achievements'} className={tab === 'achievements' ? 'enter' : ''}><AchievementsView progress={progress} otherProgress={otherProgress} /></div>
     <div hidden={tab !== 'lesson'} className={tab === 'lesson' ? 'enter' : ''}>
@@ -735,6 +735,8 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
   const [lectureOpen, setLectureOpen] = useState(false)
   const firstReading = newTopic && !lectureRead
   const reading = firstReading || lectureOpen
+  // A new topic's lecture opens at its top (the page may have been scrolled down at the previous task).
+  useEffect(() => { if (firstReading) window.scrollTo({ top: 0 }) }, [firstReading, lectureKey])
   const closeLecture = () => {
     if (firstReading && lectureKey) { try { localStorage.setItem(lectureKey, '1') } catch { /* private mode: asked again next time */ } setLectureRead(true) }
     setLectureOpen(false); window.scrollTo({ top: 0 })
@@ -804,7 +806,7 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
       {progress && <Hud progress={progress} />}
       <div className="lesson-bar-actions">
         {free && practiceInfo && (practiceInfo.available || practiceDates.length > 0) && <button className="secondary" disabled={working} onClick={onPractice} title={tr(currentLocale(), `Одна задача как на аттестации, ${minutesText(practiceInfo.minutes)}, без оценки`, `Un exercice comme à l’évaluation, ${minutesText(practiceInfo.minutes)}, sans note`, `تمرين زي الامتحان، ${minutesText(practiceInfo.minutes)}، بدون درجة`)}><Icon name="award" size={16} /> {uiText("Тренировочная аттестация")}</button>}
-        <button className="ghost" disabled={working} onClick={() => finish(lesson.lesson, !!lesson.task)}>{working ? <><Spinner /> {uiText("Завершаем…")}</> : <><Icon name="flag" size={16} /> {uiText("Завершить урок")}</>}</button>
+        <button className="ghost" disabled={working} onClick={() => finish(lesson.lesson, !!lesson.task && !firstReading)}>{working ? <><Spinner /> {uiText("Завершаем…")}</> : <><Icon name="flag" size={16} /> {uiText("Завершить урок")}</>}</button>
       </div>
     </div>
     {practice && practiceEnds !== null && <PracticePlate practice={practice} endsAt={practiceEnds} timeUp={timeUp} solvedAt={solvedAt} busy={working} onFinish={() => endPractice(practice)} />}
@@ -1046,7 +1048,7 @@ function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, con
           ? <OutputCompare mismatch={attempt.mismatch} />
           : <>
             {!passed && <p className="muted small">{uiText("Посмотри на вывод проверки ниже или спроси помощника, где искать ошибку.")}</p>}
-            {attempt.output && <pre>{checkText(attempt.output)}</pre>}
+            {attempt.output && <pre className={/^\s*\^\s*$/m.test(attempt.output) ? 'compiler-output' : undefined}>{checkText(attempt.output)}</pre>}
           </>}
       {!passed && onAskAssistant && <button type="button" className="ghost small-button ask-assistant" onClick={ask}><Icon name="chat" size={15} /> {uiText("Разобрать с помощником")}</button>}
     </div>}
