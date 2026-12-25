@@ -1225,7 +1225,8 @@ function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, on
   if (!progress) return <section><h1 className="display small">{uiText("Темы")}</h1><div className="sk sk-card" /></section>
   const level = experience(progress)
   const counts = Object.fromEntries(TOPIC_FILTERS.map(f => [f.id, progress.skills.filter(skill => f.match(skillState(skill))).length]))
-  const active = TOPIC_FILTERS.find(f => f.id === filter)!
+  // Nothing left to practise (every topic closed): open on «Все» instead of an empty list that hides «Повторить».
+  const active = TOPIC_FILTERS.find(f => f.id === (filter === 'todo' && !counts.todo ? 'all' : filter))!
   const skills = progress.skills.filter(skill => active.match(skillState(skill)))
   const blocks = [...new Set(skills.map(skill => skill.blockNo ?? 0))].map(no => ({ no, shown: skills.filter(s => (s.blockNo ?? 0) === no), all: progress.skills.filter(s => (s.blockNo ?? 0) === no) }))
   const working = progress.skills.filter(skill => skillState(skill) === 'started').sort((a, b) => (a.dueIn ?? 0) - (b.dueIn ?? 0))
@@ -1252,7 +1253,7 @@ function TopicsView({ progress, onModeChange, modeBusy, onRetake, lessonOpen, on
           </tr>)}</tbody></table>
         </>}
         <div className="topics-tools">
-          <div className="topic-filters" role="tablist" aria-label={uiText("Темы")}>{TOPIC_FILTERS.map(f => <button key={f.id} role="tab" aria-selected={f.id === filter} className={f.id === filter ? 'active' : ''} onClick={() => setFilter(f.id)}>
+          <div className="topic-filters" role="tablist" aria-label={uiText("Темы")}>{TOPIC_FILTERS.map(f => <button key={f.id} role="tab" aria-selected={f.id === active.id} className={f.id === active.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
             {uiText(f.label)}<span className="tabular">{counts[f.id]}</span></button>)}</div>
         </div>
         {skills.some(skillClosed) && <RetakeLagHint progress={progress} />}
@@ -1465,7 +1466,8 @@ const PRACTICE_RESULT: Record<NonNullable<PracticeAttempt['result']> | 'OPEN', {
   IN_TIME: { label: 'в срок', tone: 'ok' }, LATE: { label: 'после времени', tone: 'warn' }, NOT_SOLVED: { label: 'без решения', tone: 'bad' }, OPEN: { label: 'идёт', tone: '' },
 }
 /** «28 окт., 11:20». */
-const shortDateTime = (value: string) => parseDate(value).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+// In the interface language; isolated so an Arabic page doesn't reorder the day, month and time.
+const shortDateTime = (value: string) => '\u2068' + parseDate(value).toLocaleString(currentLocale() === 'ru' ? 'ru-RU' : currentLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '\u2069'
 
 /** Attempts newest first: date, level, task, result and the time to the first pass; the latest five until «Показать все». */
 function PracticeAttempts({ items }: { items: PracticeAttempt[] }) {
