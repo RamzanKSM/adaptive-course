@@ -889,10 +889,11 @@ function CallEditor({ test, onSave, onClose }: { test: BoardTestSummary; onSave:
 }
 
 /** «Собери программу · Исправь ошибку · 7 мин» for a call or test, «Аттестация · 15 мин»; nothing for tests without kinds. */
-function KindsNote({ test }: { test: Pick<BoardTestSummary, 'kinds' | 'durationSeconds' | 'source' | 'format'> }) {
+function KindsNote({ test, items }: { test: Pick<BoardTestSummary, 'kinds' | 'durationSeconds' | 'source' | 'format'>; items?: { kind: BoardItemKind }[] | null }) {
   if (isAttestation(test)) return <small className="board-kinds-note board-attest-note">{uiText("Аттестация ·")} {decimal(attestationMinutes(test.durationSeconds))} {uiText("мин")}</small>
-  if (!test.kinds?.length) return null
-  const kinds = canonical(test.kinds)
+  // A running test: its items as they are now (the teacher may have added or removed some), else the call's kinds.
+  const kinds = items?.length ? items.map(i => i.kind) : test.kinds?.length ? canonical(test.kinds) : null
+  if (!kinds) return null
   return <small className="board-kinds-note">{kinds.map(k => kindLabel(k)).join(' · ')} · {minutesOf(kinds, test.durationSeconds)} {uiText("мин")}{test.source === 'PACE' && uiText(" · по темпу")}</small>
 }
 
@@ -1800,7 +1801,7 @@ function BoardTestDetail({ id, request, busy, onAct, onEdit, onClose, register, 
       <div className="desk-main">
         {finished ? <BoardOutcome test={test} duration={duration} /> : <section className="board-running">
           {live(test) && <Countdown test={test} now={now} />}
-          <KindsNote test={test} />
+          <KindsNote test={test} items={'items' in test ? (test as { items?: { kind: BoardItemKind }[] | null }).items : null} />
           <BoardActions test={test} busy={busy} onAct={onAct} onEdit={onEdit} />
         </section>}
         {!started && !finished ? <section><p className="muted">{test.status === 'CALLED' ? (isAttestation(test) ? uiText("Студент ещё не начал аттестацию: задача выбирается, когда он нажмёт «Начать аттестацию».") : uiText("Студент ещё не начал тест: задания выбираются, когда он нажмёт «Начать тест»."))

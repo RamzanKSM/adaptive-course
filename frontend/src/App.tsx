@@ -842,8 +842,8 @@ function LessonTasks({ tasks, current, solved, ahead, skill, progress, accelerat
   const completed = Math.min(progress?.completedIterations ?? 0, total)
   const [stop] = useState(completed)
   return <aside className="lesson-tasks" aria-label={tr(currentLocale(), 'Задачи урока', 'Exercices du cours', 'تمارين الدرس')}>
-    {progress && <div className="lesson-route"><Route total={total} done={stop} current={stop} label={tr(currentLocale(), `Повторение ${Math.min(stop + 1, total)} из ${total}`, `Étape ${Math.min(stop + 1, total)} sur ${total}`, `المرحلة ${Math.min(stop + 1, total)} من ${total}`)} />
-      <small>{tr(currentLocale(), `повторение ${Math.min(stop + 1, total)} из ${total}`, `étape ${Math.min(stop + 1, total)} sur ${total}`, `المرحلة ${Math.min(stop + 1, total)} من ${total}`)}</small></div>}
+    {progress && <div className="lesson-route"><Route total={total} done={stop} current={stop} label={tr(currentLocale(), `Итерация ${Math.min(stop + 1, total)} из ${total}`, `Étape ${Math.min(stop + 1, total)} sur ${total}`, `المرحلة ${Math.min(stop + 1, total)} من ${total}`)} />
+      <small>{tr(currentLocale(), `итерация ${Math.min(stop + 1, total)} из ${total}`, `étape ${Math.min(stop + 1, total)} sur ${total}`, `المرحلة ${Math.min(stop + 1, total)} من ${total}`)}</small></div>}
     <ol>{rows.map((task, i) => {
       const now = task.id === current.id, passed = task.passed || (now && solved)
       return <li key={task.id} className={now ? 'now' : passed ? 'passed' : ''} aria-current={now ? 'step' : undefined}>

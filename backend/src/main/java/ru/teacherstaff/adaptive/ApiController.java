@@ -1143,11 +1143,20 @@ public class ApiController {
     /**
      * Not @Transactional: the Piston run (up to ~20 s) happens between a read-only validation and one short write transaction.
      */
+    /** Checks running now: student:task:source — the same solution sent twice at once (two tabs, a double click) is checked once. */
+    private final java.util.Set<String> attemptsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     @PostMapping("/attempts")
     public ResponseEntity<?> attempt(@RequestBody Map<String, Object> body, HttpServletRequest r) {
-        long received = System.nanoTime();
         long u = learner(r);
         if (!(body.get("taskId") instanceof Number taskNumber)) throw bad("INVALID_REQUEST", "Неверный формат запроса");
+        String key = u + ":" + taskNumber.longValue() + ":" + Hashing.sha256(String.valueOf(body.get("sourceCode")));
+        if (!attemptsInFlight.add(key)) throw bad("ATTEMPT_IN_PROGRESS", "Это решение уже проверяется — дождись результата");
+        try { return attemptChecked(body, r, u, taskNumber); } finally { attemptsInFlight.remove(key); }
+    }
+
+    private ResponseEntity<?> attemptChecked(Map<String, Object> body, HttpServletRequest r, long u, Number taskNumber) {
+        long received = System.nanoTime();
         long task = taskNumber.longValue();
         var taskRows = db.queryForList("select test_source,active,language,goal_json,title,statement,starter_code,skill_code from tasks where id=?", task);
         Language lang = taskRows.isEmpty() ? Language.JAVA : Language.of(taskRows.getFirst().get("language"));
@@ -1157,7 +1166,7 @@ public class ApiController {
         if (count("select count(*) from lesson_tasks where lesson_id=? and task_id=? and replaced_at is null", l.get("id"), task) == 0)
             throw bad("TASK_NOT_IN_LESSON", "Задача не назначена этому уроку");
         if (taskRows.isEmpty() || ((Number) taskRows.getFirst().get("active")).intValue() != 1)
-            throw bad("TASK_UPDATED", "Задача обновлена. Откройте следующую задачу.");
+            throw bad("TASK_UPDATED", "Задача обновлена. Открой следующую задачу.");
         String source = (String) body.get("sourceCode");
         if (!codeRunner.status(lang).available())
             return ResponseEntity.status(503).body(Map.of("error", "RUNNER_UNAVAILABLE", "message", translations.text("Проверка " + lang.title + " сейчас недоступна", "system-error", List.of()), "runner", runner(lang)));
