@@ -309,3 +309,13 @@ The owner's idea: the group shares one editor and passes the right to write down
   now, each scrolls on its own, the call button with a summary of the call is always in sight at the bottom. After a call the screen
   stays, the test opens by a button. Topics are grouped by course blocks and a block is ticked at once; a bank task is chosen by a
   click and shows its statement.
+- 2026-12-27 a student's requests about the lesson screen (owner: «мы должны продумать а не выполнять слепо»; after the
+  «было / стало» mockups — «делай»). Taken as asked: the statement's headings «Что нужно сделать», «Должно получиться» dark
+  and larger; «Должно получиться» dark with light-green text again (as before 22.12); a dark-blue selection with white text
+  in both courses; the chat folds on a wide screen to its heading (remembered in the browser), the lecture then takes the
+  whole column; dates on the session charts without the year (they ran into each other in 2027; the year is in the tooltip).
+  Done differently: code in the statement takes one colour (the course's), the first word of a numbered step (its verb) is
+  bold, code blocks are coloured by the editor's parser — not every keyword in the text; «Подсказка» is amber,
+  «Тренировочная аттестация» has a coloured outline, «Завершить урок» stays plain; the assistant's pause is not removed:
+  3 messages in a row, then one per interval (3600 / the hourly limit), the hourly and daily limits stay (owner: «1. да»).
+  The «editing cursor everywhere» is the browser's caret browsing (F7), not ours.

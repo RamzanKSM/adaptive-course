@@ -10,7 +10,10 @@
 .markdown :is(h1, h2) { font-size: 20px; }
 .markdown h3 { font-size: 19px; }
 .markdown h4 { font-size: 17px; }
-.task > .markdown h2 { font: 600 14px/1.3 var(--font-body); color: var(--muted); margin: 16px 0 6px; }
+.task > .markdown h2 { font: 700 15.5px/1.3 var(--font-body); color: var(--ink); margin: 20px 0 6px; }
+/* Code in a lesson statement in the course colour; the step's verb (bold) is its main action. */
+.task > .markdown code { background: var(--brand-soft); color: var(--brand-ink); font-weight: 500; }
+.task > .markdown li > strong:first-child { font-weight: 700; color: var(--ink); }
 .markdown strong { font-weight: 600; }
 .markdown a { color: var(--brand); }
 .markdown blockquote { margin: 12px 0; padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -18,6 +21,15 @@
 .markdown pre { max-width: 100%; overflow-x: auto; white-space: pre; margin: 12px 0; padding: 12px 14px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); line-height: 1.55; }
 .markdown pre code { display: block; width: max-content; min-width: 100%; padding: 0; background: transparent; color: inherit; border-radius: 0; font-size: 13.5px; }
 .markdown pre:has(.language-text) { background: var(--surface); }
+/* Code blocks are highlighted by the editor's own parser (editor.tsx), in the editor's default colours. */
+.markdown pre .tok-keyword { color: #708; }
+.markdown pre :is(.tok-atom, .tok-bool) { color: #219; }
+.markdown pre .tok-number { color: #164; }
+.markdown pre .tok-string, .markdown pre .tok-string2 { color: #a11; }
+.markdown pre .tok-comment { color: #940; font-style: italic; }
+.markdown pre .tok-definition { color: #00f; }
+.markdown pre :is(.tok-typeName, .tok-className) { color: #085; }
+.markdown pre .tok-meta { color: #555; }
 .inline-markdown { display: inline; }
 .inline-markdown code { background: var(--surface-2); color: var(--ink); }
 .message .markdown p { white-space: normal; margin: 4px 0; }

@@ -1,10 +1,11 @@
 import { redo } from '@codemirror/commands'
-import { java } from '@codemirror/lang-java'
-import { python } from '@codemirror/lang-python'
+import { java, javaLanguage } from '@codemirror/lang-java'
+import { python, pythonLanguage } from '@codemirror/lang-python'
+import { classHighlighter, highlightTree } from '@lezer/highlight'
 import { indentUnit } from '@codemirror/language'
 import { EditorView, keymap } from '@uiw/react-codemirror'
 import ReactMarkdown from 'react-markdown'
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import { javaCompletions } from './javaCompletions'
 
 /** Ctrl+Shift+Z redoes everywhere (CodeMirror binds it only on Linux; Ctrl+Y and ⌘⇧Z on macOS stay). */
@@ -21,9 +22,26 @@ export const FALLBACK_CODE = {
   PYTHON: '# Напиши решение здесь\n',
 }
 
+const PARSERS: Record<string, typeof pythonLanguage.parser> = { python: pythonLanguage.parser, py: pythonLanguage.parser, java: javaLanguage.parser }
+
+/** A code block coloured by the editor's own parser (classes tok-*, colours in markdown.css); other languages stay plain. */
+function highlighted(source: string, language: string): ReactNode {
+  const parser = PARSERS[language.toLowerCase()]
+  if (!parser) return source
+  const parts: ReactNode[] = []
+  let at = 0
+  highlightTree(parser.parse(source), classHighlighter, (from, to, classes) => {
+    if (from > at) parts.push(source.slice(at, from))
+    parts.push(<span key={from} className={classes}>{source.slice(from, to)}</span>)
+    at = to
+  })
+  if (at < source.length) parts.push(source.slice(at))
+  return parts
+}
+
 const codeRenderer = ({ className, children, node: _node, ...props }: React.ComponentProps<'code'> & { node?: unknown }) => {
   const language = /language-(\w+)/.exec(className || '')?.[1]
-  return language ? <code className={`language-${language}`}>{children}</code> : <code {...props}>{children}</code>
+  return language ? <code className={`language-${language}`}>{typeof children === 'string' ? highlighted(children, language) : children}</code> : <code {...props}>{children}</code>
 }
 const blockComponents = { code: codeRenderer }
 const inlineComponents = { code: codeRenderer, p: ({ children }: React.PropsWithChildren) => <>{children}</> }

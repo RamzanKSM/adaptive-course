@@ -16,6 +16,10 @@ export function shortDay(n: number) {
   return new Date(n * DAY_MS).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short', year: withYear ? 'numeric' : undefined, timeZone: 'UTC' })
     .replace(/\s+г\.$/, '').replace(/\./g, '')
 }
+/** «3 янв» without the year: a chart axis, where dates with the year ran into each other (the year is in the tooltip). */
+export function axisDay(n: number) {
+  return new Date(n * DAY_MS).toLocaleDateString(currentLocale(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(/\./g, '')
+}
 /** «25 декабря» (or «1 апреля 2027»). */
 export function longDay(day: string) {
   const n = dayNumber(day)
@@ -129,7 +133,7 @@ export function SessionChart({ plan, height = 220, label = tr(currentLocale(), '
   return <div className="session-chart">
     <LineChart series={series} label={label} height={height} tooltipAll integer
       xDomain={[Math.min(...xs), Math.ceil(Math.max(...xs, ...vRules.map(r => r.at)))]} yDomain={[0, plan.total]}
-      formatX={shortDay} formatY={y => decimal(Math.round(y * 10) / 10)} vRules={vRules} hRules={hRules} />
+      formatX={axisDay} formatXTip={shortDay} formatY={y => decimal(Math.round(y * 10) / 10)} vRules={vRules} hRules={hRules} />
     <div className="legend chart-legend">{series.map(s => <span key={s.id}><LineKey color={s.color} dash={s.dash} bold={s.id === 'closed'} />{s.label}</span>)}</div>
   </div>
 }

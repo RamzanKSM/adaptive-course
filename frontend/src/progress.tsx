@@ -7,7 +7,7 @@ import { ChartPoint, ChartSeries, LineChart, LineKey, SERIES_COLORS } from './ch
 import { Icon, initials, useToast } from './fx'
 import { parseDate } from './game'
 import { groupCounts, groupTitle, inGroup, NO_GROUP, useGroupFilter } from './groups'
-import { dayNumber, dayString, decimal, lagText, plural, SessionChart, sessionText, shortDay, signedLag, StatusChip, STATUS_ORDER, todayUtc, topics } from './session'
+import { axisDay, dayNumber, dayString, decimal, lagText, plural, SessionChart, sessionText, shortDay, signedLag, StatusChip, STATUS_ORDER, todayUtc, topics } from './session'
 import type { CourseLanguage, Id, ProgressFlag, ProgressReport, ProgressStudent } from './types'
 
 type Request = <T>(action: () => Promise<T>) => Promise<T | undefined>
@@ -55,7 +55,7 @@ function tickFormat({ metric, scale }: View) {
   if (metric === 'skills') return (v: number) => `${decimal(v)}${scale === 'growth' ? '' : '%'}`
   return metric === 'xp' ? (v: number) => compact.format(v) : (v: number) => decimal(v)
 }
-const xFormat = (view: View) => view.axis === 'start' ? (x: number) => tr(currentLocale(), `${x} дн.`, `${x} j`, `${x} يوم`) : shortDay
+const xFormat = (view: View) => view.axis === 'start' ? (x: number) => tr(currentLocale(), `${x} дн.`, `${x} j`, `${x} يوم`) : axisDay
 const xTipFormat = (view: View) => view.axis === 'start' ? (x: number) => x === 0 ? tr(currentLocale(), 'День первого урока', 'Jour du premier cours', 'يوم أول درس') : tr(currentLocale(), `${x} ${plural(x, 'день', 'дня', 'дней')} от первого урока`, `${x} jours depuis le premier cours`, `${x} يوم من أول درس`) : shortDay
 
 const valuesOf = (s: ProgressStudent, metric: Metric, diagnostic: boolean) =>
@@ -588,7 +588,7 @@ function StudentPanel({ student, ctx, diagnostic, onClose, onOpenStudent }: { st
     <div className="panel-charts">
       <div>
         <div className="chart-head"><h3 className="card-title">{uiText("Рост")}</h3><Segment label={uiText("Показатель")} value={metric} options={metricOptions()} onChange={setMetric} /></div>
-        <LineChart series={series} label={tr(currentLocale(), `Рост: ${student.displayName}`, `Progression : ${student.displayName}`, `التقدم: ${student.displayName}`)} tooltipAll formatX={shortDay} formatY={format} formatTick={tickFormat(view)} integer={metric !== 'skills'} height={220} />
+        <LineChart series={series} label={tr(currentLocale(), `Рост: ${student.displayName}`, `Progression : ${student.displayName}`, `التقدم: ${student.displayName}`)} tooltipAll formatX={axisDay} formatXTip={shortDay} formatY={format} formatTick={tickFormat(view)} integer={metric !== 'skills'} height={220} />
         <div className="legend chart-legend"><span><LineKey color="var(--brand)" bold />{student.displayName}</span>{groupmates.length > 1 && <span><LineKey color="var(--ink-2)" dash="dashed" />{uiText("медиана группы")}</span>}</div>
       </div>
       {f && (report.session.date || f.pace > 0) && f.remaining > 0 && <div>

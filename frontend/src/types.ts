@@ -81,7 +81,8 @@ export interface LlmUsage {
   byStudent: { userId: Id | null; displayName: string; login?: string; groupName?: string | null; calls: number; chatTurns: number; errors: number; tokens: number; lastAt: string }[]
   recentErrors: { createdAt: string; purpose: LlmPurpose; language: CourseLanguage; status: 'ERROR' | 'TIMEOUT'; error?: string; durationMs: number; displayName?: string }[]
 }
-export interface ChatQuota { hourUsed: number; hourLimit: number; dayUsed: number; dayLimit: number; intervalSeconds: number; retryAfterSeconds: number }
+/** burst — messages allowed one after another before the pause; left — how many of them can go now. */
+export interface ChatQuota { hourUsed: number; hourLimit: number; dayUsed: number; dayLimit: number; intervalSeconds: number; retryAfterSeconds: number; burst?: number; left?: number }
 export interface LlmLimits { chatPerHour: number; chatPerDay: number; tasksPerHour: number; explanationsPerHour: number; reviewsPerHour: number }
 export interface LlmModel { id: string; displayName: string; description: string; efforts: string[]; defaultEffort: string; listed: boolean }
 export type LlmPurposeKey = 'CHAT' | 'TASK' | 'EXPLANATION' | 'REVIEW'

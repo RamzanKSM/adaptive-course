@@ -230,20 +230,51 @@ class LlmSettings {
         if (limits != null) limits.forEach((key, value) -> save("llm_limit_" + key, String.valueOf(value)));
     }
 
+    /** Messages a student may send to the assistant one after another before the pause (owner, 2026-12-27). */
+    static final int CHAT_BURST = 3;
+
     ChatQuota chatQuota(long userId) {
         int hourLimit = limit("chatPerHour"), dayLimit = limit("chatPerDay");
         int hourUsed = count("select count(*) from llm_calls where user_id=? and purpose='CHAT' and created_at>=datetime('now','-1 hour')", userId);
         int dayUsed = count("select count(*) from llm_calls where user_id=? and purpose='CHAT' and created_at>=datetime('now','-1 day')", userId);
         long interval = chatInterval(hourLimit), retry = 0;
-        // The hourly limit is spread evenly over the hour: one message per interval after the last one; unused ones don't pile up.
+        int left = CHAT_BURST;
+        // Up to CHAT_BURST messages in a row, then one per interval (3600 / the hourly limit): a bucket of CHAT_BURST messages
+        // that refills one per interval, replayed from the day's calls. The hourly limit itself stays a cap on top of it.
         if (interval > 0) {
-            Long age = db.queryForObject("select cast(strftime('%s','now') - strftime('%s', max(created_at)) as integer) from llm_calls where user_id=? and purpose='CHAT'", Long.class, userId);
-            if (age != null && age < interval) retry = interval - age;
+            var ages = db.queryForList("select cast(strftime('%s','now') - strftime('%s', created_at) as integer) from llm_calls where user_id=? and purpose='CHAT' and created_at>=datetime('now','-1 day') order by created_at",
+                                       Long.class, userId);
+            double tokens = chatTokens(ages, interval);
+            if (tokens < 1) retry = (long) Math.ceil((1 - tokens) * interval);
+            left = (int) Math.floor(tokens + 1e-9);
+            if (hourUsed >= hourLimit) {
+                retry = Math.max(retry, secondsUntilFree(userId, "-1 hour", hourLimit, 3600));
+                left = 0;
+            }
         }
         // Rolling day window: the wait ends when the oldest call that still counts leaves the window.
-        if (dayLimit > 0 && dayUsed >= dayLimit)
+        if (dayLimit > 0 && dayUsed >= dayLimit) {
             retry = Math.max(retry, secondsUntilFree(userId, "-1 day", dayLimit, 86_400));
-        return new ChatQuota(hourUsed, hourLimit, dayUsed, dayLimit, interval, retry);
+            left = 0;
+        }
+        return new ChatQuota(hourUsed, hourLimit, dayUsed, dayLimit, interval, retry, CHAT_BURST, Math.max(0, left));
+    }
+
+    /**
+     * Messages left in the bucket now: full (CHAT_BURST) before the first call, each call takes one, and it refills one per
+     * interval up to CHAT_BURST. ages — seconds since each call, oldest first.
+     */
+    static double chatTokens(java.util.List<Long> ages, long interval) {
+        double tokens = CHAT_BURST;
+        Long previous = null;
+        for (Long age : ages) {
+            if (age == null) continue;
+            if (previous != null) tokens = Math.min(CHAT_BURST, tokens + (previous - age) / (double) interval);
+            tokens -= 1;
+            previous = age;
+        }
+        if (previous != null) tokens = Math.min(CHAT_BURST, tokens + Math.max(0, previous) / (double) interval);
+        return tokens;
     }
 
     /**
@@ -308,9 +339,10 @@ class LlmSettings {
     }
 
     /**
-     * How much of the student's chat allowance is used; retryAfterSeconds is set only when a limit is reached.
+     * How much of the student's chat allowance is used; retryAfterSeconds is set only when a limit is reached; left — messages
+     * that can go now one after another (at most burst).
      */
-    record ChatQuota(int hourUsed, int hourLimit, int dayUsed, int dayLimit, long intervalSeconds, long retryAfterSeconds) {
+    record ChatQuota(int hourUsed, int hourLimit, int dayUsed, int dayLimit, long intervalSeconds, long retryAfterSeconds, int burst, int left) {
         boolean allowed() {
             return retryAfterSeconds == 0;
         }
@@ -323,6 +355,8 @@ class LlmSettings {
             m.put("dayLimit", dayLimit);
             m.put("intervalSeconds", intervalSeconds);
             m.put("retryAfterSeconds", retryAfterSeconds);
+            m.put("burst", burst);
+            m.put("left", left);
             return m;
         }
     }

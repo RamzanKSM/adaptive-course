@@ -243,7 +243,9 @@ public class ApiController {
             String wait = minutes < 60 ? minutes + " мин." : (minutes + 59) / 60 + " ч.";
             return "Лимит сообщений помощнику — " + q.dayLimit() + " в сутки. Следующее сообщение можно отправить через " + wait;
         }
-        return "Помощнику можно писать раз в " + duration(q.intervalSeconds()) + ". Следующее сообщение можно отправить через " + duration(q.retryAfterSeconds()) + ".";
+        if (q.hourLimit() > 0 && q.hourUsed() >= q.hourLimit())
+            return "Лимит сообщений помощнику — " + q.hourLimit() + " в час. Следующее сообщение можно отправить через " + duration(q.retryAfterSeconds()) + ".";
+        return "Помощнику можно написать " + q.burst() + " сообщения подряд, потом — одно раз в " + duration(q.intervalSeconds()) + ". Следующее сообщение можно отправить через " + duration(q.retryAfterSeconds()) + ".";
     }
 
     /** 240 → «4 мин», 200 → «3 мин 20 с», 40 → «40 с». */

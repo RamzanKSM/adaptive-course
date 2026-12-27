@@ -36,6 +36,11 @@ export function splitStatement(statement: string): { text: string; expected: { b
   return { text: example.rest, expected: { before: example.section!.slice(0, at).trim(), output: blocks[0][2], after: example.section!.slice(end).trim() }, hint: hint.section }
 }
 
+/** «Что нужно сделать» reads by its verbs: the first word of each numbered step, when it is a Russian word (not code), in bold. */
+export function boldStepVerbs(text: string) {
+  return text.replace(/^([ \t]*\d+[.)][ \t]+)([А-ЯЁ][а-яё]+)(?=[\s,:])/gm, '$1**$2**')
+}
+
 /** The statement without the code block that only repeats what the editor already shows on the same screen. */
 export function withoutShownCode(text: string, shown: string) {
   const lines = (code: string) => code.split('\n').map(line => line.trim()).filter(line => line && !/^(\/\/|#)/.test(line))

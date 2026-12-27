@@ -1013,24 +1013,37 @@ class LearningFlowIntegrationTest {
       // An hour of silence: the first message goes through at once.
       var ok=json.readTree(mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Вопрос\"}")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
       assertEquals(15,ok.path("quota").path("hourLimit").asInt()); assertEquals(240,ok.path("quota").path("intervalSeconds").asInt(),"15 an hour = one message every 4 minutes");
-      // Unused messages don't pile up: the last one was a minute ago, so the next is in ~3 minutes.
+      // Three in a row, then a pause: with one message a minute ago two more can go now.
       db.update("insert into llm_calls(user_id,purpose,language,status,duration_ms,created_at) values(?, 'CHAT','JAVA','OK',100,datetime('now','-60 seconds'))",student); // the mocked tutor logs no call
+      var fresh=json.readTree(mvc.perform(get("/api/chat").cookie(cookie(token))).andReturn().getResponse().getContentAsString()).path("quota");
+      assertEquals(3,fresh.path("burst").asInt()); assertEquals(2,fresh.path("left").asInt(),"one of three used"); assertEquals(0,fresh.path("retryAfterSeconds").asLong());
+      // Three within twenty seconds: the bucket is empty, the next one waits until a quarter of an hour's interval refills it.
+      db.update("insert into llm_calls(user_id,purpose,language,status,duration_ms,created_at) values(?, 'CHAT','JAVA','OK',100,datetime('now','-50 seconds')),(?, 'CHAT','JAVA','OK',100,datetime('now','-40 seconds'))",student,student);
       int messagesBefore=db.queryForObject("select count(*) from chat_messages",Integer.class);
       var limited=mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Ещё вопрос\"}")).andExpect(status().isTooManyRequests()).andReturn().getResponse();
       var body=json.readTree(limited.getContentAsString());
-      assertEquals("LLM_RATE_LIMITED",body.path("error").asText()); assertTrue(body.path("message").asText().contains("раз в 4 мин"),body.path("message").asText());
+      assertEquals("LLM_RATE_LIMITED",body.path("error").asText());
+      assertTrue(body.path("message").asText().contains("3 сообщения подряд")&&body.path("message").asText().contains("раз в 4 мин"),body.path("message").asText());
+      assertEquals(0,body.path("quota").path("left").asInt());
       long retry=Long.parseLong(limited.getHeader("Retry-After"));
-      assertTrue(retry>120&&retry<=180,"4 minutes after the last message, a minute ago: "+retry);
+      assertTrue(retry>=170&&retry<=181,"a quarter of a token is back after 40 s of 240, three quarters to go: "+retry);
       assertEquals(messagesBefore,db.queryForObject("select count(*) from chat_messages",Integer.class),"a rejected question is not stored");
       verify(tutor,times(1)).reply(anyLong(),any(TutorContext.class),anyString());
       var quota=json.readTree(mvc.perform(get("/api/chat").cookie(cookie(token))).andReturn().getResponse().getContentAsString()).path("quota");
       assertTrue(quota.path("retryAfterSeconds").asLong()>0);
-      // 20 an hour = every 3 minutes: the same wait is a minute shorter.
+      // 20 an hour = every 3 minutes: the same wait is shorter.
       db.update("update app_settings set value='20' where key='llm_limit_chatPerHour'");
       assertEquals(180,llmSettings.chatQuota(student).intervalSeconds()); long shorter=llmSettings.chatQuota(student).retryAfterSeconds();
-      assertTrue(shorter>0&&shorter<=120&&shorter<retry,"3 minutes after the last message: "+shorter);
-      db.update("update llm_calls set created_at=datetime('now','-181 seconds') where user_id=? and purpose='CHAT'",student);
+      assertTrue(shorter>0&&shorter<=121&&shorter<retry,"3 minutes a message: "+shorter);
+      db.update("update llm_calls set created_at=datetime(created_at,'-181 seconds') where user_id=? and purpose='CHAT'",student);
       mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Через 3 минуты\"}")).andExpect(status().isOk());
+      // The hourly limit stays a cap: three an hour, all three used within the hour, so the bucket alone is not enough.
+      db.update("delete from llm_calls where user_id=?",student);
+      db.update("update app_settings set value='3' where key='llm_limit_chatPerHour'");
+      db.update("insert into llm_calls(user_id,purpose,language,status,duration_ms,created_at) values(?, 'CHAT','JAVA','OK',100,datetime('now','-3000 seconds')),(?, 'CHAT','JAVA','OK',100,datetime('now','-2900 seconds')),(?, 'CHAT','JAVA','OK',100,datetime('now','-2800 seconds'))",student,student,student);
+      var capped=json.readTree(mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Четвёртый за час\"}")).andExpect(status().isTooManyRequests()).andReturn().getResponse().getContentAsString());
+      assertTrue(capped.path("message").asText().contains("3 в час"),capped.path("message").asText());
+      long capWait=capped.path("quota").path("retryAfterSeconds").asLong(); assertTrue(capWait>=590&&capWait<=601,"the oldest of the three leaves the hour in 10 minutes: "+capWait);
       db.update("update app_settings set value='0' where key='llm_limit_chatPerHour'");
       mvc.perform(post("/api/chat").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Без лимита\"}")).andExpect(status().isOk());
     } finally { db.update("delete from app_settings where key like 'llm_limit_%'"); }

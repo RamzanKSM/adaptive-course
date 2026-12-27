@@ -8,7 +8,7 @@ import { checkText, currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import CodeMirror from '@uiw/react-codemirror'
 import { EDITOR_EXTENSIONS, FALLBACK_CODE, Markdown } from './editor'
 import { HeaderContext, HeaderTabs, Route, RouteMark } from './header'
-import { LecturePage, LecturePanel, splitStatement, withoutShownCode } from './lecture'
+import { boldStepVerbs, LecturePage, LecturePanel, splitStatement, withoutShownCode } from './lecture'
 import { ProfileView, saveLocale } from './profile'
 import { api, ApiError, humanize, onUnauthorized, patch, post, remove, stationToken } from './api'
 import { achievements, commonAchievements, experience, skillState, type SkillState, ITERATIONS, iterationTasks, parseDate, skillClosed, skillPercent, skillStarted, streak, XP } from './game'
@@ -808,7 +808,7 @@ function LessonView({ lesson, skillProgress, progress, request, refresh, onProgr
       </div>
       {progress && <Hud progress={progress} />}
       <div className="lesson-bar-actions">
-        {free && practiceInfo && (practiceInfo.available || practiceDates.length > 0) && <button className="secondary" disabled={working} onClick={onPractice} title={tr(currentLocale(), `Одна задача как на аттестации, ${minutesText(practiceInfo.minutes)}, без оценки`, `Un exercice comme à l’évaluation, ${minutesText(practiceInfo.minutes)}, sans note`, `تمرين زي الامتحان، ${minutesText(practiceInfo.minutes)}، بدون درجة`)}><Icon name="award" size={16} /> {uiText("Тренировочная аттестация")}</button>}
+        {free && practiceInfo && (practiceInfo.available || practiceDates.length > 0) && <button className="secondary practice-button" disabled={working} onClick={onPractice} title={tr(currentLocale(), `Одна задача как на аттестации, ${minutesText(practiceInfo.minutes)}, без оценки`, `Un exercice comme à l’évaluation, ${minutesText(practiceInfo.minutes)}, sans note`, `تمرين زي الامتحان، ${minutesText(practiceInfo.minutes)}، بدون درجة`)}><Icon name="award" size={16} /> {uiText("Тренировочная аттестация")}</button>}
         <button className="ghost" disabled={working} onClick={() => finish(lesson.lesson, !!lesson.task && !firstReading)}>{working ? <><Spinner /> {uiText("Завершаем…")}</> : <><Icon name="flag" size={16} /> {uiText("Завершить урок")}</>}</button>
       </div>
     </div>
@@ -861,6 +861,10 @@ function LessonTasks({ tasks, current, solved, ahead, skill, progress, accelerat
 type ConsoleState = { run: ConsoleRun; origin: ConsoleOrigin }
 
 /** practiceEnds — while a practice's timer runs (client clock): the hint is hidden and the assistant closed; onPassed — the task was accepted. */
+const CHAT_FOLDED_KEY = 'rmzn.lessonChatFolded'
+const chatFoldedStored = () => { try { return localStorage.getItem(CHAT_FOLDED_KEY) === '1' } catch { return false } }
+const storeChatFolded = (folded: boolean) => { try { localStorage.setItem(CHAT_FOLDED_KEY, folded ? '1' : '0') } catch { /* private mode: lasts for this page only */ } }
+
 function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, practice, flushPractice, onPassed, lecture, list, video }: { lecture?: { title: string; content: string; onOpen: () => void }; list?: ReactNode; video?: ReactNode; task: Task; llm?: LlmStatus; request: Request; onNext: () => void; onProgress: (skills: SkillProgress[]) => void; practiceEnds?: number | null; practice?: Practice; flushPractice: React.MutableRefObject<(() => Promise<boolean>) | null>; onPassed?: () => void }) {
   const course = useCourse()
   const starter = task.starterCode || course.fallback
@@ -933,7 +937,10 @@ function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, p
   const [side, setSide] = useState<'lecture' | 'chat'>(lecture ? 'lecture' : 'chat')
   /** A phone shows one of the three at a time (side — which of the help's two); a wide screen shows the task, the lecture and the chat together. */
   const [pane, setPane] = useState<'task' | 'help'>('task')
-  const askAssistant = useCallback((text: string) => { setSide('chat'); setPane('help'); setPrefill({ text, nonce: Date.now() }) }, [])
+  /** A wide screen: the chat folds to its heading (remembered in this browser) and the lecture takes the whole column. */
+  const [chatOpen, setChatOpen] = useState(() => !chatFoldedStored())
+  const toggleChat = () => setChatOpen(open => { storeChatFolded(open); return !open })
+  const askAssistant = useCallback((text: string) => { setSide('chat'); setPane('help'); setChatOpen(true); storeChatFolded(false); setPrefill({ text, nonce: Date.now() }) }, [])
   const practiceRunning = practiceEnds != null
   const showSide = (value: 'lecture' | 'chat') => { setSide(value); setPane('help') }
   const lectureTab = tr(currentLocale(), 'Лекция', 'Leçon', 'المحاضرة'), chatTab = tr(currentLocale(), 'Помощник', 'Assistant', 'المساعد')
@@ -949,9 +956,10 @@ function TaskWorkspace({ task, llm, request, onNext, onProgress, practiceEnds, p
     <aside className="help" data-side={lecture ? side : 'chat'}>
       <div className="help-stack">
         {lecture ? <LecturePanel title={lecture.title} content={lecture.content} onOpenPage={lecture.onOpen} video={video} /> : video && <div className="help-video">{video}</div>}
-        <div className="help-chat">
-          <h2 className="side-title">{chatTab}</h2>
-          <Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} shown={pane === 'help' && side === 'chat'} /></div>
+        <div className={`help-chat ${chatOpen || !lecture ? '' : 'folded'}`}>
+          <h2 className="side-title"><span>{chatTab}</span>
+            {lecture && <button type="button" className="link lecture-fold" aria-expanded={chatOpen} onClick={toggleChat}>{chatOpen ? tr(currentLocale(), 'Свернуть', 'Réduire', 'اطوي') : tr(currentLocale(), 'Развернуть', 'Afficher', 'افتح')}<Icon name="down" size={16} /></button>}</h2>
+          <Chat llm={llm} request={request} taskId={task.id} sourceCode={code} consoleOutput={screen ? consoleText(screen.run) : undefined} prefill={prefill} lockedUntil={practiceEnds} shown={pane === 'help' && side === 'chat' || chatOpen} /></div>
       </div>
     </aside>
   </div>
@@ -1014,7 +1022,7 @@ function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, con
       {hint && !hideHint && <button type="button" className="ghost small-button hint-button" aria-expanded={hintOpen} onClick={() => setHintOpen(open => !open)}>{hintOpen ? tr(currentLocale(), 'Скрыть подсказку', 'Masquer l’indice', 'أخفِ التلميح') : tr(currentLocale(), 'Подсказка', 'Indice', 'تلميح')}</button>}
     </div>
     {task.redo && <p className="redo-note"><Icon name="refresh" size={15} /> {uiText("Преподаватель попросил решить эту задачу заново — прежнее решение не засчитано.")}</p>}
-    <Markdown>{text}</Markdown>
+    <Markdown>{boldStepVerbs(text)}</Markdown>
     {hintOpen && hint && !hideHint && <div className="hint-box"><Markdown>{hint}</Markdown></div>}
     {hint && hideHint && <p className="practice-hint-note"><Icon name="lock" size={14} /> {uiText("Подсказка откроется, когда выйдет время")}</p>}
     {expected && <div className="expected"><h3>{tr(currentLocale(), 'Должно получиться', 'Résultat attendu', 'المفروض يطلع')}</h3>{expected.before && <Markdown>{expected.before}</Markdown>}<pre className="output-box">{expected.output || ' '}</pre>{expected.after && <Markdown>{expected.after}</Markdown>}</div>}
@@ -1174,8 +1182,10 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(text, true) } }
   const unavailable = status && !status.available ? humanize(status.reason) || tr(currentLocale(), "Помощник временно недоступен.", "L’assistant est temporairement indisponible.", "المساعد غير متاح مؤقتاً.") : ''
   const limited = !!quota?.retryAfterSeconds
-  // The hourly limit is spread evenly (15 an hour → one message every 4 minutes); the day limit is a separate cap.
   const dayLimited = limited && quota!.dayLimit > 0 && quota!.dayUsed >= quota!.dayLimit
+  // Up to `burst` messages in a row, then one per interval; the hourly limit stays a cap on top (backend README).
+  const burst = quota?.burst ?? 3, intervalMinutes = Math.round((quota?.intervalSeconds ?? 0) / 60) || 1
+  const hourCapped = limited && quota!.hourLimit > 0 && quota!.hourUsed >= quota!.hourLimit
   const nextAt = useMemo(() => quota?.retryAfterSeconds ? Date.now() + quota.retryAfterSeconds * 1000 : null, [quota])
   const locked = lockedUntil != null
   function askForHelp() {
@@ -1205,7 +1215,12 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
       </div>
       {held ? <p className="quota-note limited" role="status">{held}</p>
         : dayLimited ? <p className="quota-note limited">{uiText("Лимит сообщений помощнику исчерпан. Снова можно через")} {Math.max(1, Math.ceil(quota!.retryAfterSeconds / 60))} {uiText("мин. — а пока перечитай объяснение или спроси преподавателя.")}</p>
-        : limited && nextAt !== null && <p className="quota-note" role="status">{tr(currentLocale(), 'Следующее сообщение — через', 'Prochain message dans', 'الرسالة الجاية بعد')} <ChatWait until={nextAt} /> · {tr(currentLocale(), `помощнику можно писать раз в ${Math.round(quota!.intervalSeconds / 60) || 1} мин.`, `un message toutes les ${Math.round(quota!.intervalSeconds / 60) || 1} min`, `رسالة كل ${Math.round(quota!.intervalSeconds / 60) || 1} دقيقة`)}</p>}
+        : limited && nextAt !== null ? <p className="quota-note" role="status">{tr(currentLocale(), 'Следующее сообщение — через', 'Prochain message dans', 'الرسالة الجاية بعد')} <ChatWait until={nextAt} /> · {hourCapped
+          ? tr(currentLocale(), `лимит — ${quota!.hourLimit} в час`, `limite : ${quota!.hourLimit} par heure`, `الحد ${quota!.hourLimit} في الساعة`)
+          : tr(currentLocale(), `подряд можно ${burst}, потом раз в ${intervalMinutes} мин.`, `${burst} d’affilée, puis un toutes les ${intervalMinutes} min`, `${burst} ورا بعض، وبعدها رسالة كل ${intervalMinutes} دقيقة`)}</p>
+        : quota && quota.intervalSeconds > 0 && quota.left !== undefined && quota.left < burst && <p className="quota-note" role="status">{tr(currentLocale(),
+          `Подряд можно ещё ${quota.left} ${plural(quota.left, 'сообщение', 'сообщения', 'сообщений')}, потом пауза ${intervalMinutes} мин.`,
+          `Encore ${quota.left} message(s) d’affilée, puis une pause de ${intervalMinutes} min`, `باقي ${quota.left} رسالة ورا بعض، وبعدها استراحة ${intervalMinutes} دقيقة`)}</p>}
     </form>}
   </section>
 }
