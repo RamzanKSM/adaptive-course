@@ -561,32 +561,18 @@ class BoardTests implements DisposableBean {
                 + (expectedRevision != null ? " and paused_at is null and items_revision=?" : ""), params.toArray()) > 0;
     }
     /**
-     * The checkpoint's deadline came (AttestationCheckpoint): the last autosaved code is checked; the first step done —
-     * PASSED; not done and the code unchanged during the check — FAILED and the attestation finishes (checked as usual);
-     * changed meanwhile — checked again. Piston down — UNAVAILABLE, the attestation goes on.
+     * The checkpoint's deadline came (AttestationCheckpoint): the last autosaved code is checked and the result recorded —
+     * PASSED, FAILED (only shown to the teacher) or UNAVAILABLE. The attestation always goes on (owner, 2026-12-28: no
+     * automatic finish for a first step not done in time).
      */
     void checkpointDue(long id) {
-        for (int attempt = 0; attempt < 3; attempt++) {
-            var t = load(id);
-            if (!"STARTED".equals(t.get("status")) || t.get("paused_at") != null || t.get("checkpoint_status") != null || t.get("checkpoint_at") == null) return;
-            var item = items(t).stream().findFirst().orElse(null);
-            if (item == null || !(item.get("taskId") instanceof Number task)) return;
-            var result = checkpoint.check(Language.of(t.get("language")), task.longValue(), answers(t).get(itemKey(item)) instanceof String code ? code : null);
-            if (!AttestationCheckpoint.FAILED.equals(result.status())) {
-                if (db.update("update board_tests set checkpoint_status=? where id=? and status='STARTED' and checkpoint_status is null and checkpoint_at is ?", result.status(), id, t.get("checkpoint_at")) > 0)
-                    log.info("Board test {}: checkpoint {}", id, result.status());
-                return;
-            }
-            Instant now = now();
-            if (db.update("update board_tests set checkpoint_status='FAILED' where id=? and status='STARTED' and paused_at is null and checkpoint_status is null and checkpoint_at is ? and answers_json is ? and items_revision=?",
-                          id, t.get("checkpoint_at"), t.get("answers_json"), revision(t)) > 0) {
-                if (claim(id, Map.of(), now, null)) {
-                    log.info("Board test {} finished by the server: the first step was not done by the checkpoint", id);
-                    check(id);
-                }
-                return;
-            }
-        }
+        var t = load(id);
+        if (!"STARTED".equals(t.get("status")) || t.get("paused_at") != null || t.get("checkpoint_status") != null || t.get("checkpoint_at") == null) return;
+        var item = items(t).stream().findFirst().orElse(null);
+        if (item == null || !(item.get("taskId") instanceof Number task)) return;
+        var result = checkpoint.check(Language.of(t.get("language")), task.longValue(), answers(t).get(itemKey(item)) instanceof String code ? code : null);
+        if (db.update("update board_tests set checkpoint_status=? where id=? and status='STARTED' and checkpoint_status is null and checkpoint_at is ?", result.status(), id, t.get("checkpoint_at")) > 0)
+            log.info("Board test {}: checkpoint {}", id, result.status());
     }
 
     private boolean claimExpired(long id, Instant now) {

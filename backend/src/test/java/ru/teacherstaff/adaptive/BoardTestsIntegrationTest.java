@@ -1613,7 +1613,7 @@ class BoardTestsIntegrationTest {
     assertEquals(0, count("select active from tasks where external_key='attest:ab-one'"), "left the bank: deactivated, its tests stay readable");
   }
 
-  @Test void anAttestationEndsWhenTheFirstStepIsNotDoneByTheCheckpoint() throws Exception {
+  @Test void theFirstStepCheckpointIsRecordedButNeverEndsTheAttestation() throws Exception {
     String admin = login("admin", "admin-pass");
     db.update("update tasks set active=0 where mode='ATTESTATION'");
     // The first step's check passes code with «STEP1» in it.
@@ -1653,12 +1653,12 @@ class BoardTestsIntegrationTest {
     now = START.plus(Duration.ofMinutes(10)).plusSeconds(1);
     board.settle(now);
     var afterA = adminTest(admin, idA);
-    assertEquals("FINISHED", afterA.path("status").asText()); assertEquals("FAILED", afterA.path("checkpoint").path("status").asText());
-    assertFalse(afterA.path("results").isNull(), "checked as usual");
+    // Not done by the deadline: only recorded for the teacher, the attestation goes on (owner, 2026-12-28).
+    assertEquals("STARTED", afterA.path("status").asText()); assertEquals("FAILED", afterA.path("checkpoint").path("status").asText());
     assertEquals("STARTED", adminTest(admin, idB).path("status").asText());
     assertEquals("STARTED", adminTest(admin, idC).path("status").asText(), "its deadline moved with the pause");
     var currentA = read(tokenA, get("/api/board/current"));
-    assertTrue(currentA.path("test").isNull()); assertEquals(idA, currentA.path("checkpointFailedTestId").asLong());
+    assertFalse(currentA.path("test").isNull()); assertTrue(currentA.path("checkpointFailedTestId").isMissingNode());
     assertTrue(read(tokenB, get("/api/board/current")).path("checkpointFailedTestId").isMissingNode());
     now = START.plus(Duration.ofMinutes(11)).plusSeconds(1);
     board.settle(now);

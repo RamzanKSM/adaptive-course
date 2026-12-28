@@ -1,5 +1,5 @@
 import { BoardTaskBank } from './boardTaskBank'
-import { AttestationPulse, CheckpointBanner, checkpointEndedText } from './attestationCheckpoint'
+import { AttestationPulse, checkpointEndedText } from './attestationCheckpoint'
 import './board-controls.css'
 import { checkText, currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { saveLocale } from './profile'
@@ -292,7 +292,6 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
   const [stdin, setStdin] = useState('')
   const [runs, setRuns] = useState<Record<string, { console: ConsoleRun; n: number }>>({})
   const [running, setRunning] = useState<string | null>(null)
-  const [checkpointMessage, setCheckpointMessage] = useState<string | null>(null)
   async function runItem(item: FixItem | CodeItem, text: string) {
     const key = itemKey(item)
     setStyleRuns(current => ({ ...current, [key]: { source: text, warnings: checkCodeStyle(item.language, text) } }))
@@ -300,7 +299,6 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     try {
       const result = await send<{ console: ConsoleRun; checkpoint?: BoardCheckpoint | null }>('run', 'POST', { item: key, code: text, revision: revision.current, stdin })
       setRuns(r => ({ ...r, [key]: { console: result.console, n: (r[key]?.n ?? 0) + 1 } }))
-      setCheckpointMessage(result.checkpoint?.message ?? null)
     }
     catch (e) { setError(e instanceof Error ? e.message : tr(currentLocale(), "Не удалось запустить программу", "Impossible d’exécuter le programme", "تعذر تشغيل البرنامج")) }
     finally { setRunning(null) }
@@ -416,7 +414,6 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
       </div>
     </header>
     {error && <p className="board-error" role="alert">{error}</p>}
-    {attest && <CheckpointBanner checkpoint={test.checkpoint} message={test.checkpoint?.status ? null : checkpointMessage} />}
     {replaced && <p key={replaced.n} className="board-notice" role="status"><Icon name="refresh" size={20} /> {uiText("Задание заменено:")} {replaced.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}{uiText(". Начни его заново — таймер идёт дальше.")}</p>}
     {addedNotice && <p key={addedNotice.n} className="board-notice" role="status"><Icon name="flag" size={20} /> {uiText("Добавлено задание:")} {addedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
     {removedNotice && <p key={removedNotice.n} className="board-notice" role="status"><Icon name="x" size={20} /> {tr(currentLocale(), "Преподаватель убрал задание:", "L’enseignant a retiré l’exercice :", "المعلم شال التمرين:")} {removedNotice.kinds.map(k => `«${kindLabel(k)}»`).join(', ')}</p>}
