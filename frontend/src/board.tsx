@@ -1,5 +1,5 @@
 import { BoardTaskBank } from './boardTaskBank'
-import { AttestationPulse, checkpointEndedText } from './attestationCheckpoint'
+import { AttestationPulse } from './attestationPulse'
 import './board-controls.css'
 import { checkText, currentLocale, LocaleSwitch, tr, useLocale } from './locale'
 import { saveLocale } from './profile'
@@ -20,7 +20,7 @@ import { dayNumber, dayString, lagText, plural, shortDay, StatusChip } from './s
 import type {
   BoardAdminItem, BoardAdminTest, BoardAnswers, BoardAssessment, BoardAttestationPool, BoardCheck, BoardCoverage, BoardCurrent, BoardFormat, BoardGrade, BoardItemKind, BoardJournal, BoardLine,
   BoardMember, BoardOverview, BoardPacePlan, BoardReportItem, BoardRun, BoardScore, BoardSettings, BoardStation, BoardStatus, BoardStudentGrade, BoardStudentItem,
-  BoardCheckpoint, BoardStudentTest, BoardTestSummary, ConsoleRun, CourseLanguage, Id, StationCurrent,
+  BoardStudentTest, BoardTestSummary, ConsoleRun, CourseLanguage, Id, StationCurrent,
 } from './types'
 
 type Request = <T>(action: () => Promise<T>) => Promise<T | undefined>
@@ -297,7 +297,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
     setStyleRuns(current => ({ ...current, [key]: { source: text, warnings: checkCodeStyle(item.language, text) } }))
     setRunning(key); setError('')
     try {
-      const result = await send<{ console: ConsoleRun; checkpoint?: BoardCheckpoint | null }>('run', 'POST', { item: key, code: text, revision: revision.current, stdin })
+      const result = await send<{ console: ConsoleRun }>('run', 'POST', { item: key, code: text, revision: revision.current, stdin })
       setRuns(r => ({ ...r, [key]: { console: result.console, n: (r[key]?.n ?? 0) + 1 } }))
     }
     catch (e) { setError(e instanceof Error ? e.message : tr(currentLocale(), "Не удалось запустить программу", "Impossible d’exécuter le programme", "تعذر تشغيل البرنامج")) }
@@ -648,13 +648,13 @@ export function BoardDone({ onLogout }: { onLogout: () => void }) {
 }
 
 /** After an attestation from the student's own account: nobody is signed out, «Вернуться к урокам» leaves this screen. */
-export function AttestationDone({ onBack, checkpointFailed, cancelled }: { onBack: () => void; checkpointFailed?: boolean; cancelled?: boolean }) {
+export function AttestationDone({ onBack, cancelled }: { onBack: () => void; cancelled?: boolean }) {
   const l = currentLocale()
   return <main className="board-screen board-done">
     <div className="board-done-card">
-      <span className="board-done-icon"><Icon name={checkpointFailed || cancelled ? 'flag' : 'check'} size={44} /></span>
-      <h1 className="display">{cancelled ? tr(l, 'Тест отменён', 'Test annulé', 'الاختبار اتلغى') : checkpointFailed ? tr(l, 'Аттестация завершена', 'Évaluation terminée', 'الامتحان انتهى') : uiText("Работа сдана")}</h1>
-      <p>{cancelled ? tr(l, 'Преподаватель отменил тест, оценки за него не будет.', 'L’enseignant a annulé le test, il ne sera pas noté.', 'المدرّس لغى الاختبار، ومش هيتحط عليه درجة.') : checkpointFailed ? checkpointEndedText() : uiText("Преподаватель посмотрит и поставит оценку.")}</p>
+      <span className="board-done-icon"><Icon name={cancelled ? 'flag' : 'check'} size={44} /></span>
+      <h1 className="display">{cancelled ? tr(l, 'Тест отменён', 'Test annulé', 'الاختبار اتلغى') : uiText("Работа сдана")}</h1>
+      <p>{cancelled ? tr(l, 'Преподаватель отменил тест, оценки за него не будет.', 'L’enseignant a annulé le test, il ne sera pas noté.', 'المدرّس لغى الاختبار، ومش هيتحط عليه درجة.') : uiText("Преподаватель посмотрит и поставит оценку.")}</p>
       <button type="button" className="primary big" onClick={onBack} autoFocus>{uiText("Вернуться к урокам")} <Icon name="arrow" size={18} /></button>
     </div>
   </main>

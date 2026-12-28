@@ -1,0 +1,3 @@
+.attestation-pulse { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.checkpoint-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; font-weight: 700; }
+.checkpoint-chip.warn { background: var(--warn-soft); color: var(--warn-ink); }

@@ -40,7 +40,7 @@ services:
       # docker-default blocks the nested mount namespace before that profile applies.
       - apparmor=unconfined
       - seccomp=./deploy/seccomp/backend-bwrap.json
-    mem_limit: 768m
+    mem_limit: 1536m
     cpus: 1.0
 
   piston:
