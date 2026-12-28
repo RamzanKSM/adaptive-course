@@ -11,6 +11,7 @@ import { HeaderContext, HeaderTabs, Route, RouteMark } from './header'
 import { boldStepVerbs, LecturePage, LecturePanel, splitStatement, withoutShownCode } from './lecture'
 import { ProfileView, saveLocale } from './profile'
 import { api, ApiError, humanize, onUnauthorized, patch, post, remove, stationToken } from './api'
+import { metrikaRunning, metrikaScreen, startMetrika } from './metrika'
 import { achievements, commonAchievements, experience, skillState, type SkillState, ITERATIONS, iterationTasks, parseDate, skillClosed, skillPercent, skillStarted, streak, XP } from './game'
 import { Burst, Icon, initials, ToastProvider, useCountUp, useToast } from './fx'
 import { LlmAnalytics } from './analytics'
@@ -137,7 +138,7 @@ function Shell() {
   useEffect(() => {
     pruneDrafts()
     api<MeResponse>('/auth/me')
-      .then(value => setMe(value.user))
+      .then(value => { startMetrika(value.metrikaCounter, value.user.id); setMe(value.user) })
       .catch(async err => {
         if (!(err instanceof ApiError && err.status === 401)) setError(err instanceof Error ? err.message : tr(currentLocale(), "Не удалось проверить сессию", "Impossible de vérifier la session", "تعذر التحقق من الجلسة"))
         else await detectStation()
@@ -155,6 +156,7 @@ function Shell() {
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)
   const [profile, setProfile] = useState(false)
   const closeProfile = useCallback(() => setProfile(false), [])
+  useEffect(() => { if (profile) metrikaScreen('profile', 'Профиль') }, [profile])
   const headerContext = useMemo(() => ({ slot: tabSlot, overlay: profile, closeOverlay: closeProfile }), [tabSlot, profile, closeProfile])
   useEffect(() => {
     if (!signedIn) return
@@ -215,12 +217,13 @@ function Shell() {
   }
   const login = (user: User) => { setError(''); setStationLogin(false); setMe(user) }
   /** After a sign-out the station screen comes back on a station browser. */
-  const signedOut = useCallback(() => { setExpired(false); setProfile(false); setError(''); setMe(null); detectStation() }, [detectStation])
+  const signedOut = useCallback(() => { if (metrikaRunning()) { window.location.reload(); return } setExpired(false); setProfile(false); setError(''); setMe(null); detectStation() }, [detectStation])
   const logout = async () => { await request(() => post<void>('/auth/logout')); signedOut() }
   /** The re-login form: the same user — just close it (the screen keeps its state); another user — the pages start afresh. */
   const relogin = (user: User) => {
     setExpired(false); setError('')
     if (user.id === me?.id) { setMe(user); return }
+    if (metrikaRunning()) { window.location.reload(); return } // another account: the recording of the first one stops here
     setMe(user); setEpoch(n => n + 1); setBoardDone(null); setBoard(null); boardTest.current = null
   }
   /** «Сделать этот компьютер компьютером у доски»: the station's token is in this tab; the teacher signs out here and the station screen shows. */
@@ -299,7 +302,7 @@ function Relogin({ user, onLogin, onLogout }: { user: User; onLogin: (me: User) 
   const [login, setLogin] = useState(user.login); const [password, setPassword] = useState(''); const [sending, setSending] = useState(false); const [error, setError] = useState('')
   async function submit(e: FormEvent) {
     e.preventDefault(); setSending(true); setError('')
-    try { onLogin((await post<MeResponse>('/auth/login', { login: login.trim(), password })).user) }
+    try { const value = await post<MeResponse>('/auth/login', { login: login.trim(), password }); if (!metrikaRunning()) startMetrika(value.metrikaCounter, value.user.id); onLogin(value.user) }
     catch (err) { setError(err instanceof Error ? err.message : tr(currentLocale(), "Не удалось войти", "Connexion impossible", "تعذر تسجيل الدخول")); setSending(false) }
   }
   return <div className="board-call-backdrop relogin" role="dialog" aria-modal="true" aria-labelledby="relogin-title">
@@ -307,7 +310,7 @@ function Relogin({ user, onLogin, onLogout }: { user: User; onLogin: (me: User) 
       <span className="board-call-icon"><Icon name="lock" size={28} /></span>
       <h2 id="relogin-title" className="title">{user.role === 'STUDENT' ? tr(locale, 'Сессия истекла — войди снова, твой код сохранён', 'La session a expiré : reconnecte-toi, ton code est conservé', 'الجلسة انتهت — ادخل تاني، الكود محفوظ') : tr(locale, 'Сессия истекла — войдите снова', 'La session a expiré — reconnectez-vous', 'الجلسة انتهت — سجل الدخول تاني')}</h2>
       <p className="muted">{user.role === 'STUDENT' ? tr(locale, 'Всё на экране останется как было. После входа повтори последнее действие.', 'Tout restera à l’écran. Après la connexion, répète ta dernière action.', 'كل شي في الشاشة حيفضل زي ما هو. بعد الدخول كرر آخر خطوة.') : tr(locale, 'Экран останется как был. После входа повторите последнее действие.', 'L’écran restera inchangé. Après la connexion, répétez votre dernière action.', 'الشاشة حتفضل زي ما هي. بعد الدخول كرر آخر خطوة.')}</p>
-      <label>{tr(locale, "Логин", "Identifiant", "اسم المستخدم")}<input required value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
+      <label>{tr(locale, "Логин", "Identifiant", "اسم المستخدم")}<input required className="ym-record-keys" value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
       <label>{tr(locale, "Пароль", "Mot de passe", "كلمة المرور")}<input required type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" autoFocus /></label>
       {error && <p className="form-error shake" role="alert" key={error}>{error}</p>}
       <button className="primary big" disabled={sending}>{sending ? <><Spinner /> {tr(locale, "Входим…", "Connexion…", "جاري الدخول…")}</> : <>{tr(locale, "Войти", "Se connecter", "دخول")} <Icon name="arrow" /></>}</button>
@@ -350,9 +353,12 @@ function LanguagePicker({ request, onPick }: { request: Request; onPick: (langua
 function Login({ onLogin, onError, error, onBack }: { onLogin: (me: User) => void; onError: (message: string) => void; error: string; onBack?: () => void }) {
   const { locale } = useLocale()
   const [login, setLogin] = useState(''); const [password, setPassword] = useState(''); const [sending, setSending] = useState(false)
+  /** Webvisor is on for students: the form says so before they sign in. */
+  const [recorded, setRecorded] = useState(false)
+  useEffect(() => { api<{ webvisor: boolean }>('/auth/recording').then(v => setRecorded(!!v.webvisor), () => {}) }, [])
   async function submit(e: FormEvent) {
     e.preventDefault(); setSending(true); onError('')
-    try { onLogin((await post<MeResponse>('/auth/login', { login: login.trim(), password })).user) }
+    try { const value = await post<MeResponse>('/auth/login', { login: login.trim(), password }); if (!metrikaRunning()) startMetrika(value.metrikaCounter, value.user.id); onLogin(value.user) }
     catch (err) { onError(err instanceof Error ? err.message : tr(currentLocale(), "Не удалось войти", "Connexion impossible", "تعذر تسجيل الدخول")); setSending(false) }
   }
   return <main className="login">
@@ -366,10 +372,11 @@ function Login({ onLogin, onError, error, onBack }: { onLogin: (me: User) => voi
       <form className="card login-card enter" onSubmit={submit}>
         <h2 className="display small">{tr(locale, "Вход", "Connexion", "تسجيل الدخول")}</h2>
         <p className="muted">{tr(locale, "Войди по данным, которые выдал преподаватель.", "Connecte-toi avec les identifiants fournis par ton enseignant.", "ادخل بالبيانات المداك ليها الأستاذ.")}</p>
-        <label>{tr(locale, "Логин", "Identifiant", "اسم المستخدم")}<input required value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
+        <label>{tr(locale, "Логин", "Identifiant", "اسم المستخدم")}<input required className="ym-record-keys" value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} /></label>
         <label>{tr(locale, "Пароль", "Mot de passe", "كلمة المرور")}<input required type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></label>
         {error && <p className="form-error shake" role="alert" key={error}>{error}</p>}
         <button className="primary big" disabled={sending}>{sending ? <><Spinner /> {tr(locale, "Входим…", "Connexion…", "جاري الدخول…")}</> : <>{tr(locale, "Войти", "Se connecter", "دخول")} <Icon name="arrow" /></>}</button>
+        {recorded && <p className="muted small login-recording">{tr(locale, "Действия студентов на сайте записываются (Яндекс Метрика, Вебвизор), чтобы улучшать курс.", "Les actions des étudiants sur le site sont enregistrées (Yandex Metrica, Webvisor) pour améliorer le cours.", "تصرفات الطلاب في الموقع بتتسجل (Yandex Metrica، Webvisor) عشان نحسن الكورس.")}</p>}
         {onBack && <button type="button" className="ghost small-button" onClick={onBack}><Icon name="back" size={15} /> {tr(locale, "Назад к компьютеру у доски", "Retour à l’ordinateur du tableau", "الرجوع لكمبيوتر السبورة")}</button>}
       </form>
     </section>
@@ -390,6 +397,8 @@ function StudentPage({ request }: { request: Request }) {
   const [otherProgress, setOtherProgress] = useState<Partial<Record<CourseLanguage, Progress>>>({})
   const [othersReady, setOthersReady] = useState(false)
   const [tab, setTab] = useState<StudentTab>('lesson')
+  const shownTab = useRef<StudentTab>(tab)
+  useEffect(() => { if (shownTab.current === tab) return; shownTab.current = tab; metrikaScreen(tab, STUDENT_TABS.find(t => t.id === tab)?.title ?? tab) }, [tab])
   const toast = useToast()
   const course = useCourse()
   const loadId = useRef(0)
@@ -1030,7 +1039,7 @@ function TaskEditor({ task, code, onCodeChange, request, onNext, onProgress, con
     {practiceSave && practiceSave.status !== 'idle' && !passed && <p className="practice-save-status muted small" role="status">{practiceSave.status === 'saving' ? tr(currentLocale(), 'Сохраняем код…', 'Enregistrement du code…', 'جاري حفظ الكود…') : practiceSave.status === 'error' ? <>{tr(currentLocale(), 'Не удалось сохранить на сервере. Проверь соединение и повтори.', 'Échec de l’enregistrement sur le serveur. Vérifie la connexion et réessaie.', 'تعذر الحفظ في الخادم. تأكد من الاتصال وحاول تاني.')} <button type="button" className="ghost small-button" onClick={practiceSave.retry}>{tr(currentLocale(), 'Повторить', 'Réessayer', 'حاول تاني')}</button></> : tr(currentLocale(), 'Код сохранён', 'Code enregistré', 'تم حفظ الكود')}</p>}
     {task.hard && !passed && <label className="stdin-field">
       <span>{uiText("Входные данные для «Запустить»")}</span>
-      <textarea value={stdin} onChange={e => setStdin(e.target.value)} rows={3} spellCheck={false} placeholder="Например, ввод из примера в условии" />
+      <textarea className="ym-record-keys" value={stdin} onChange={e => setStdin(e.target.value)} rows={3} spellCheck={false} placeholder="Например, ввод из примера в условии" />
     </label>}
     <div className="task-actions">
       {passed ? <span className="muted small">{tries > 1 ? tr(currentLocale(), `решено с ${tries}-й попытки`, `résolu à la tentative ${tries}`, `اتحل في المحاولة ${tries}`) : tr(currentLocale(), 'решено с первой попытки', 'résolu du premier coup', 'اتحل من أول محاولة')}</span>
@@ -1208,7 +1217,7 @@ function Chat({ llm, request, taskId, sourceCode, consoleOutput, prefill, locked
       : <form onSubmit={e => { e.preventDefault(); send(text, true) }} className="composer">
       {taskId !== undefined && <button type="button" className="ghost small-button" disabled={sending || limited || !status?.available} onClick={askForHelp}><Icon name="sparkle" size={15} /> {tr(currentLocale(), 'Попросить помощь', 'Demander de l’aide', 'أطلب مساعدة')}</button>}
       <div className="composer-row">
-        <textarea ref={composer} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder={dayLimited ? tr(currentLocale(), 'Лимит сообщений исчерпан', 'Limite de messages atteinte', 'وصلت حد الرسائل') : limited ? tr(currentLocale(), 'Следующее сообщение — чуть позже', 'Prochain message un peu plus tard', 'الرسالة الجاية بعد شوية') : tr(currentLocale(), 'Опиши, где возникло затруднение…', 'Décris ce qui te pose problème…', 'اشرح وين واجهتك الصعوبة…')} aria-label={tr(currentLocale(), 'Твой вопрос учебному помощнику', 'Ta question à l’assistant', 'سؤالك للمساعد')} rows={2} disabled={limited} />
+        <textarea className="ym-record-keys" ref={composer} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder={dayLimited ? tr(currentLocale(), 'Лимит сообщений исчерпан', 'Limite de messages atteinte', 'وصلت حد الرسائل') : limited ? tr(currentLocale(), 'Следующее сообщение — чуть позже', 'Prochain message un peu plus tard', 'الرسالة الجاية بعد شوية') : tr(currentLocale(), 'Опиши, где возникло затруднение…', 'Décris ce qui te pose problème…', 'اشرح وين واجهتك الصعوبة…')} aria-label={tr(currentLocale(), 'Твой вопрос учебному помощнику', 'Ta question à l’assistant', 'سؤالك للمساعد')} rows={2} disabled={limited} />
         <button className="primary icon-only" disabled={sending || !text.trim() || limited} aria-label={uiText("Отправить")} title={uiText("Отправить (Ctrl+Enter)")}>{sending ? <Spinner /> : <Icon name="send" />}</button>
       </div>
       {held ? <p className="quota-note limited" role="status">{held}</p>

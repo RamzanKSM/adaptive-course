@@ -9,7 +9,7 @@ export interface HardModeCourse { ready: boolean; remaining: number }
  *  hard mode is effective in a course only while hardModeCourses[course].ready (students only). */
 /** uiLocale — the interface language kept in the profile; null — never chosen (the browser's choice is saved then). */
 export interface User { id: Id; login: string; role: Role; displayName: string; llmEnabled: Flag; uiLocale?: 'ru' | 'fr' | 'ar-SD' | null; hardModeAllowed?: boolean; hardModeOn?: boolean; hardModeCourses?: Partial<Record<CourseLanguage, HardModeCourse>> }
-export interface MeResponse { user: User; llm: LlmStatus; runner: ServiceStatus }
+export interface MeResponse { user: User; llm: LlmStatus; runner: ServiceStatus; /** Yandex Metrika counter (Webvisor): students only, when it is set up. */ metrikaCounter?: number }
 export interface LlmStatus { globallyEnabled: boolean; studentEnabled: boolean; available: boolean; reason?: string; model?: string }
 export interface ServiceStatus { available: boolean; reason?: string }
 export interface DiagnosticQuestion { id: Id; ordinal: number; skillCode: string; prompt: string; options: string[] }

@@ -64,6 +64,9 @@ app:
     log-generation: ${APP_LLM_LOG_GENERATION:true}
     log-chat: ${APP_LLM_LOG_CHAT:false}
     log-review: ${APP_LLM_LOG_REVIEW:false}
+  # Yandex Metrika counter with Webvisor for students (never teachers, admins or the board station); empty — off.
+  metrika:
+    counter: ${APP_METRIKA_COUNTER:}
   # Video lectures (VideoLectures): files live here; empty — «videos» beside the database (in Docker: /app/data/videos, in
   # the adaptive-data volume). An upload is streamed to disk; larger files are refused.
   video:

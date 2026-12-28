@@ -26,6 +26,7 @@ services:
       CODEX_ACCOUNT_NAMESPACE: ${CODEX_ACCOUNT_NAMESPACE:-default}
       APP_LLM_LOG_GENERATION: ${APP_LLM_LOG_GENERATION:-true}
       APP_LLM_LOG_CHAT: ${APP_LLM_LOG_CHAT:-false}
+      APP_METRIKA_COUNTER: ${APP_METRIKA_COUNTER:-}
     volumes:
       - adaptive-data:/app/data
       - codex-home:/app/codex-home

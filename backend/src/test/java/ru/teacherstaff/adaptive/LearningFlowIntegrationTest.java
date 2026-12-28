@@ -1497,6 +1497,25 @@ class LearningFlowIntegrationTest {
     return new PistonCodeRunner.Raw(true,out.toString(),"");
   }
 
+  @Test void webvisorCounterGoesOnlyToStudentsAndOnlyWhenSet() throws Exception {
+    ApiController target=org.springframework.test.util.AopTestUtils.getTargetObject(api); // the bean may be a proxy
+    String before=target.metrikaCounter;
+    try {
+      target.metrikaCounter="";
+      String student=createStudentAndLogin("webvisor-student");
+      assertFalse(json.readTree(mvc.perform(get("/api/auth/me").cookie(cookie(student))).andReturn().getResponse().getContentAsString()).has("metrikaCounter"));
+      assertFalse(json.readTree(mvc.perform(get("/api/auth/recording")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("webvisor").asBoolean());
+      target.metrikaCounter=" 116193644 ";
+      assertEquals(116193644L,json.readTree(mvc.perform(get("/api/auth/me").cookie(cookie(student))).andReturn().getResponse().getContentAsString()).get("metrikaCounter").asLong());
+      var login=json.readTree(mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("login","webvisor-student","password","student-pass")))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+      assertEquals(116193644L,login.get("metrikaCounter").asLong());
+      String admin=login("admin","admin-pass");
+      assertFalse(json.readTree(mvc.perform(get("/api/auth/me").cookie(cookie(admin))).andReturn().getResponse().getContentAsString()).has("metrikaCounter"));
+      assertTrue(json.readTree(mvc.perform(get("/api/auth/recording")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("webvisor").asBoolean());
+      target.metrikaCounter="<script>";
+      assertFalse(json.readTree(mvc.perform(get("/api/auth/me").cookie(cookie(student))).andReturn().getResponse().getContentAsString()).has("metrikaCounter"));
+    } finally { target.metrikaCounter=before; }
+  }
   private String createStudentAndLogin(String login) throws Exception { String admin=login("admin","admin-pass"); mvc.perform(post("/api/admin/students").cookie(cookie(admin)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("login",login,"password","student-pass","displayName",login)))).andExpect(status().isOk()); return login(login,"student-pass"); }
   private String login(String login,String password) throws Exception { var r=mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("login",login,"password",password)))).andExpect(status().isOk()).andReturn().getResponse(); return r.getCookie("adaptive_session").getValue(); }
   private long studentId(String login){return db.queryForObject("select id from users where login=?",Long.class,login);}

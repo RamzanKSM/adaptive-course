@@ -319,3 +319,10 @@ The owner's idea: the group shares one editor and passes the right to write down
   «Тренировочная аттестация» has a coloured outline, «Завершить урок» stays plain; the assistant's pause is not removed:
   3 messages in a row, then one per interval (3600 / the hourly limit), the hourly and daily limits stay (owner: «1. да»).
   The «editing cursor everywhere» is the browser's caret browsing (F7), not ours.
+- 2026-12-28 Yandex Metrika with Webvisor (owner: «возвращаемся к вэбвизору»; no open-source analogue wanted after all).
+  Counter 116193644 in `APP_METRIKA_COUNTER` (empty — nothing loads). Students only: the server sends `metrikaCounter` in
+  /auth/me and /auth/login to a student; teachers, admins and the board station's tab never load the tag; a sign-out or a
+  switch to another account reloads the page, so the recording stops. Owner: «пусть попадает все что можно» — names, logins
+  and grades on the student's screens are not masked, text fields carry `ym-record-keys`; passwords are never recorded.
+  The student is known by the internal user id (`UserID`, `setUserID`), screens are virtual hits «/#lesson», «/#profile»;
+  the sign-in form says that students' actions are recorded (public `/api/auth/recording`).

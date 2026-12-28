@@ -83,6 +83,9 @@ public class ApiController {
     boolean secureCookie;
     @Value("${app.piston.base-url}")
     String pistonUrl;
+    /** Yandex Metrika counter with Webvisor: only students load it; empty or not a number — nothing is loaded. */
+    @Value("${app.metrika.counter:}")
+    String metrikaCounter;
 
     ApiController(JdbcTemplate db, PistonCodeRunner codeRunner, LlmTutor tutor, LearningContentGenerator contentGenerator, TaskVerifier verifier, DiagnosticProfile diagnostics, TransactionTemplate tx, LlmSettings llmSettings, ProgressAnalytics analytics, PairWork pairWork, BoardTests boardTests, BoardStations boardStations, FortuneWheel wheel, TopicRetakes retakes, AttestationPractice practices, IntegrativeTasks integratives) {
         this.db = db;
@@ -320,6 +323,17 @@ public class ApiController {
     @GetMapping("/auth/me")
     public Map<String, Object> me(HttpServletRequest r) {
         return status(user(r));
+    }
+
+    /** Public: whether students' actions are recorded (Webvisor), so the sign-in form can say so. */
+    @GetMapping("/auth/recording")
+    public Map<String, Object> recording() {
+        return Map.of("webvisor", metrikaCounter() != null);
+    }
+
+    private Long metrikaCounter() {
+        String c = metrikaCounter == null ? "" : metrikaCounter.strip();
+        return c.matches("\\d{1,12}") ? Long.parseLong(c) : null;
     }
 
     @GetMapping("/diagnostic")
@@ -2428,7 +2442,10 @@ public class ApiController {
     }
 
     private Map<String, Object> status(Map<String, Object> u) {
-        return Map.of("user", viewUser(u), "llm", llm(((Number) u.get("id")).longValue()), "runner", runner(Language.JAVA));
+        var status = new LinkedHashMap<String, Object>(Map.of("user", viewUser(u), "llm", llm(((Number) u.get("id")).longValue()), "runner", runner(Language.JAVA)));
+        Long counter = metrikaCounter();
+        if (counter != null && "STUDENT".equals(u.get("role"))) status.put("metrikaCounter", counter);
+        return status;
     }
 
     private Map<String, Object> viewUser(Map<String, Object> u) {
