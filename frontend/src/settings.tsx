@@ -3,6 +3,7 @@ import { uiText } from './uiText'
 import { FormEvent, useEffect, useState } from 'react'
 import { api } from './api'
 import { Icon, useToast } from './fx'
+import { useUnsaved } from './unsaved'
 import type { BoardSettings, LlmLimits, LlmLogging, LlmModel, LlmSettings, LlmPurposeKey } from './types'
 
 const SETTINGS_TEXT: Record<string, [string, string]> = {
@@ -85,6 +86,7 @@ export function LlmSettingsView({ request }: { request: Request }) {
   const toast = useToast()
   const load = (value: LlmSettings) => { setSettings(value); setDraft(draftOf(value)) }
   useEffect(() => { request(() => api<LlmSettings>('/admin/llm/settings')).then(value => { if (value) load(value) }) }, [request])
+  useUnsaved('llm-settings', !!settings && !!draft && JSON.stringify(draft) !== JSON.stringify(draftOf(settings)))
   if (!settings || !draft) return <section className="analytics"><div className="sk sk-card" /></section>
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(settings))
@@ -97,7 +99,7 @@ export function LlmSettingsView({ request }: { request: Request }) {
   const chooseModel = (purpose: LlmPurposeKey, id: string) => setDraft(d => d && {
     ...d, models: { ...d.models, [purpose]: id }, reasoning: { ...d.reasoning, [purpose]: levelFor(settings.models.find(m => m.id === id), d.reasoning[purpose]) },
   })
-  const resetToDefaults = () => setDraft(() => ({ models: { ...settings.purposeModelDefaults }, reasoning: { ...settings.reasoningDefaults }, limits: { ...settings.limitDefaults }, logging: { ...settings.loggingDefaults }, hardModeChat: settings.hardModeChatDefault }))
+  const resetToDefaults = () => window.confirm(uiText("Вернуть все настройки LLM к значениям по умолчанию? Изменения применятся после «Сохранить настройки LLM».")) && setDraft(() => ({ models: { ...settings.purposeModelDefaults }, reasoning: { ...settings.reasoningDefaults }, limits: { ...settings.limitDefaults }, logging: { ...settings.loggingDefaults }, hardModeChat: settings.hardModeChatDefault }))
   const anyListed = settings.models.some(m => m.listed)
   const limitRow = (l: LimitField) => <label key={l.key} className="setting-row">
     <div><b>{settingsText(l.title)} <span className="muted">{settingsText(l.unit)}</span></b><small className="muted">{settingsText(l.hint)}</small></div>
@@ -122,7 +124,7 @@ export function LlmSettingsView({ request }: { request: Request }) {
       </div>
       <div className="settings-actions">
         <button type="button" className="ghost" onClick={resetToDefaults}>{uiText("Значения по умолчанию")}</button>
-        <button className="primary" disabled={!dirty || saving}>{saving ? uiText("Сохраняем…") : uiText("Сохранить")}</button>
+        <button className="primary" disabled={!dirty || saving}>{saving ? uiText("Сохраняем…") : uiText("Сохранить настройки LLM")}</button>
       </div>
     </div>
 
@@ -204,6 +206,7 @@ export function PracticeSettingsView({ request }: { request: Request }) {
     if (value) { setSaved(value.practiceAttestationDurationMinutes); setDraft(String(value.practiceAttestationDurationMinutes)) }
   }) }, [request])
   const minutes = Number(draft)
+  useUnsaved('practice-settings', saved !== null && draft !== String(saved))
   const valid = /^\d+$/.test(draft) && Number.isInteger(minutes) && minutes >= 1 && minutes <= 2147483647
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -222,7 +225,7 @@ export function PracticeSettingsView({ request }: { request: Request }) {
       <p className="muted small">{tr(currentLocale(), 'Длительность применяется к новым попыткам. Уже начатые сохраняют своё время.', 'La durée s’applique aux nouvelles tentatives. Les tentatives en cours conservent leur durée.', 'المدة تنطبق على المحاولات الجديدة، والمحاولات الجارية تحتفظ بمدتها.')}</p>
       <div className="practice-time-controls">
         <label>{tr(currentLocale(), 'Время в минутах', 'Durée en minutes', 'المدة بالدقائق')} <input type="number" min="1" max="2147483647" step="1" value={draft} disabled={saved === null || saving} onChange={e => setDraft(e.target.value)} /></label>
-        <button className="primary" disabled={saving || saved === null || !valid || minutes === saved}>{tr(currentLocale(), 'Сохранить', 'Enregistrer', 'حفظ')}</button>
+        <button className="primary" disabled={saving || saved === null || !valid || minutes === saved}>{tr(currentLocale(), 'Сохранить время', 'Enregistrer la durée', 'حفظ المدة')}</button>
       </div>
     </div>
   </form>

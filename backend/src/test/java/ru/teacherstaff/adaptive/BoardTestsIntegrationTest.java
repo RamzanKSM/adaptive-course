@@ -1567,6 +1567,9 @@ class BoardTestsIntegrationTest {
       var recalled = read(admin, post("/api/admin/board/tests/{id}/recall", called.path("id").asLong()));
       assertEquals("ATTESTATION", recalled.path("format").asText()); assertEquals(2700, recalled.path("durationSeconds").asInt());
       long id = read(token, post("/api/board/tests/{id}/start", recalled.path("id").asLong())).path("id").asLong();
+      // A student writing an attestation is not called again until it is finished (UX audit 2026-12-29).
+      expect(admin, post("/api/admin/board/call").contentType(MediaType.APPLICATION_JSON).content("{\"userId\":" + a + ",\"language\":\"JAVA\",\"format\":\"ATTESTATION\"}"), status().isBadRequest(), "ATTESTATION_RUNNING");
+      expect(admin, post("/api/admin/board/call").contentType(MediaType.APPLICATION_JSON).content("{\"userId\":" + a + ",\"language\":\"JAVA\"}"), status().isBadRequest(), "ATTESTATION_RUNNING");
       var item = adminTest(admin, id).path("items").get(0);
       assertEquals(fits, item.path("taskId").asLong()); assertEquals(1, item.path("covers").asInt()); assertEquals(board.path("pace").path("topics").asInt(), item.path("planTopics").asInt());
       // The attestation the teacher holds (owner, 2026-12-13: a choice of the few attestations instead of a plan date).
@@ -1583,6 +1586,7 @@ class BoardTestsIntegrationTest {
       assertEquals("zachet", settings.path("attestationVariant").asText()); assertTrue(settings.path("studentStart").asBoolean(), "the other setting stays");
       var chosen = read(admin, get("/api/admin/board").param("group", "AT-PLAN").param("language", "JAVA")).path("attestation");
       assertEquals("Зачёт", chosen.path("variantTitle").asText()); assertEquals(zachet, chosen.path("tasks").asInt()); assertTrue(chosen.path("planTopics").isNull(), "«Зачёт» covers the whole course");
+      finishNow(admin, id);
       long id2 = read(token, post("/api/board/tests/{id}/start", callAttestation(admin, a, null).path("id").asLong())).path("id").asLong();
       var zachetItem = adminTest(admin, id2).path("items").get(0);
       assertTrue(zachetItem.path("externalKey").asText().startsWith("attest:java-zach44-"), zachetItem.toString());

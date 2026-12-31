@@ -403,7 +403,7 @@ export function BoardTestScreen({ test, name, onFinished, endpoints = STUDENT_BO
           className={`board-step ${item === active ? 'active' : ''} ${touched(item) ? 'touched' : ''}`} onClick={() => setStep(i)} onKeyDown={e => onTabKey(e, i)}>
           <span className="board-num">{i + 1}</span>
           <span className="board-step-title">{kindLabel(item.kind)}</span>
-          {touched(item) && <span className="board-step-mark" title={uiText("Ты уже начал это задание")}><Icon name="check" size={15} /><span className="sr-only">{uiText("начато")}</span></span>}
+          {touched(item) && <span className="board-step-mark" title={uiText("Ты уже начал это задание")}><span className="sr-only">{uiText("начато")}</span></span>}
         </button>)}
       </div> : <span />}
       <div className={`board-timer ${low ? 'low' : ''} ${over ? 'over' : ''}`} role="timer" aria-live="off" aria-label={tr(currentLocale(), `Осталось ${clock(left)}`, `Temps restant : ${clock(left)}`, `المتبقي ${clock(left)}`)}>
@@ -833,7 +833,7 @@ function AttestationVariantSelect({ value, variants, onSave }: { value: string |
 function AttestationState({ member }: { member: BoardMember }) {
   const a = member.attestation
   if (!a) return <>{uiText("без аттестации")}</>
-  if (a.status === 'STARTED') return <span className="board-lag ok">{uiText("аттестация идёт")}</span>
+  if (a.status === 'STARTED') return <span className="board-lag live">{uiText("аттестация идёт")}</span>
   if (a.status === 'CALLED') return <span className="board-lag warn">{uiText("вызван на аттестацию")}</span>
   return <>{uiText("аттестация")} {dayOnly(a.at)} · {a.grade ? <GradeChip grade={a.grade} small /> : uiText("без оценки")}</>
 }
@@ -1112,7 +1112,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
   }, [overview])
   const visibleMembers = members?.filter(m => (m.displayName + ' ' + m.login).toLocaleLowerCase().includes(memberFilter.trim().toLocaleLowerCase()))
   const activeOf = (userId: Id) => overview?.active.find(t => t.userId === userId && live(t))
-  const chosen = members?.filter(m => picked.has(m.userId)) ?? []
+  const chosen = members?.filter(m => picked.has(m.userId) && activeOf(m.userId)?.status !== 'STARTED') ?? []
 
   if (groups && !groups.length) return <section className="analytics board-admin">
     <h1 className="display small">{uiText("К доске")}</h1>
@@ -1202,7 +1202,7 @@ export function BoardAdmin({ request, groups, onBecomeStation }: { request: Requ
               const on = attest ? picked.has(m.userId) : m.userId === chosenMember?.userId
               return <li key={m.userId} className={on ? 'picked' : ''}>
                 <label>
-                  <input type={attest ? 'checkbox' : 'radio'} name={attest ? undefined : 'board-member'} className="board-pick" checked={on} onChange={() => attest ? pick(m.userId) : setMemberId(m.userId)} />
+                  <input type={attest ? 'checkbox' : 'radio'} name={attest ? undefined : 'board-member'} className="board-pick" checked={on && !(attest && running?.status === 'STARTED')} disabled={attest && running?.status === 'STARTED'} title={attest && running?.status === 'STARTED' ? uiText("Аттестация уже идёт — повторно вызвать нельзя") : undefined} onChange={() => attest ? pick(m.userId) : setMemberId(m.userId)} />
                   <span className={`presence ${m.present ? 'on' : ''}`} title={m.present ? uiText("На месте: занимается сейчас или был активен последний час") : uiText("Не активен последний час")}><span className="sr-only">{m.present ? uiText("на месте") : uiText("не на месте")}</span></span>
                   <span className="board-member-meta">
                     <b>{m.displayName}{suggested && <span className="suggest-tag">{uiText("предлагаем")}</span>}</b>

@@ -326,3 +326,15 @@ The owner's idea: the group shares one editor and passes the right to write down
   and grades on the student's screens are not masked, text fields carry `ym-record-keys`; passwords are never recorded.
   The student is known by the internal user id (`UserID`, `setUserID`), screens are virtual hits «/#lesson», «/#profile»;
   the sign-in form says that students' actions are recorded (public `/api/auth/recording`).
+- 2026-12-31 UX fixes from the audits of 29–30.12 (owner: «делай»; reports in Shared/rmzn-tutor/ux-audit). A program that
+  crashes or does not compile gets the console's error instead of «Неверный подход» (`CheckFeedback.crashFirst`; a crash
+  for want of input keeps the verdict). The attempt number is counted on the server after the last revoked submission
+  (`attempt` in /attempts, `attempts` in the task). The code of a lesson task is also saved on the server (V63
+  `task_drafts`, `PUT /tasks/{id}/draft`, dropped once solved) and follows the student to another computer. Reading the
+  lecture, scrolling, clicking or a playing video count as lesson activity (as edits, at most once a minute); the idle
+  warning has «Я здесь». A STARTED attestation cannot be called again (`ATTESTATION_RUNNING`, a running board test can
+  still be replaced as before). Over a failed check: Russian hints for common javac/Python errors and the time limit
+  (`checkHints.ts`, the raw output stays below), «Вывод не совпадает» from recorded cases shown as the expected/actual
+  comparison, the same code sent again is not checked («Код не изменился»). On a wide lesson (≥1550 px of the lesson
+  grid) the statement and the editor stand side by side. Settings warn about unsaved changes and confirm the defaults;
+  a created account shows its login and generated password until «Готово»; the diagnostic ends on a result screen.

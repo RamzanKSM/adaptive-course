@@ -566,6 +566,47 @@ class LearningFlowIntegrationTest {
     } finally { for(Thread hog:hogs) hog.interrupt(); }
   }
 
+  /** UX audit 2026-12-29: the attempt number lives on the server, the code draft follows the student, a crash beats «Неверный подход». */
+  @Test void attemptsAndDraftsLiveOnTheServerAndACrashIsShownAsIs() throws Exception {
+    String token=createStudentAndLogin("ux-attempts"); long student=studentId("ux-attempts"); submitDiagnostic(token,student,false);
+    addTask("ux attempts task"); prepareOnlySkill(student,"BASIC_CODE_READING"); start(token);
+    when(runner.console(any(Language.class),anyString())).thenReturn(new PistonCodeRunner.Console("OK","",null,false));
+    var next=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andReturn().getResponse().getContentAsString()).path("task");
+    long task=next.path("id").asLong();
+    assertEquals(0,next.path("attempts").asInt()); assertTrue(next.path("draft").isNull());
+    // The draft: saved for a task of the student's lesson only, returned with the task.
+    var saved=json.readTree(mvc.perform(put("/api/tasks/{id}/draft",task).cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"print(1)\"}")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertEquals("print(1)",saved.path("code").asText());
+    mvc.perform(put("/api/tasks/{id}/draft",987654).cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"x\"}")).andExpect(status().isNotFound());
+    String other=createStudentAndLogin("ux-attempts-other");
+    mvc.perform(put("/api/tasks/{id}/draft",task).cookie(cookie(other)).contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"x\"}")).andExpect(status().isNotFound());
+    // A failed check is attempt 1, the next one 2; the task shows the count after a reload.
+    String wrong=json.writeValueAsString(Map.of("taskId",task,"sourceCode","WRONG"));
+    assertEquals(1,json.readTree(mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(wrong)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("attempt").asInt());
+    // A program that crashes: the structure check's verdict gives way to the error itself.
+    when(runner.run(any(Language.class),org.mockito.ArgumentMatchers.contains("CRASH"),anyString())).thenReturn(new PistonCodeRunner.Run(false,"Неверный подход: используй if"));
+    when(runner.console(any(Language.class),org.mockito.ArgumentMatchers.contains("CRASH"))).thenReturn(new PistonCodeRunner.Console("RUNTIME_ERROR","","ZeroDivisionError: division by zero",false));
+    var crash=json.readTree(mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("taskId",task,"sourceCode","CRASH")))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertEquals(2,crash.path("attempt").asInt()); assertFalse(crash.path("passed").asBoolean());
+    assertTrue(crash.path("output").asText().startsWith("Ошибка выполнения:"),crash.path("output").asText());
+    assertTrue(crash.path("output").asText().contains("ZeroDivisionError"));
+    var again=json.readTree(mvc.perform(get("/api/learning/next").cookie(cookie(token))).andReturn().getResponse().getContentAsString()).path("task");
+    assertEquals(task,again.path("id").asLong()); assertEquals(2,again.path("attempts").asInt()); assertEquals("print(1)",again.path("draft").path("code").asText());
+    // Solved: the draft is gone.
+    var solved=json.readTree(mvc.perform(post("/api/attempts").cookie(cookie(token)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("taskId",task,"sourceCode","RIGHT")))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertTrue(solved.path("passed").asBoolean()); assertEquals(3,solved.path("attempt").asInt());
+    assertEquals(0,db.queryForObject("select count(*) from task_drafts where user_id=?",Integer.class,student));
+  }
+
+  @Test void aCrashForWantOfInputOrAWrongOutputKeepsTheVerdict() {
+    var approach=new PistonCodeRunner.Run(false,"Неверный подход: используй цикл");
+    assertSame(approach,CheckFeedback.crashFirst(approach,Language.PYTHON,new PistonCodeRunner.Console("RUNTIME_ERROR","","EOFError: EOF when reading a line",false)));
+    assertSame(approach,CheckFeedback.crashFirst(approach,Language.JAVA,new PistonCodeRunner.Console("OK","1\n",null,false)));
+    var output=new PistonCodeRunner.Run(false,"Неверный результат: ожидалось 2");
+    assertSame(output,CheckFeedback.crashFirst(output,Language.JAVA,new PistonCodeRunner.Console("RUNTIME_ERROR","","Exception",false)));
+    assertEquals("Ошибка компиляции Java:\nSolution.java:3: error: ';' expected",CheckFeedback.crashFirst(approach,Language.JAVA,new PistonCodeRunner.Console("COMPILE_ERROR","","Solution.java:3: error: ';' expected",false)).output());
+  }
+
   /** The LLM check of «calculate» solutions is recorded like every other LLM call (V22; it was rejected before). */
   @Test void reviewCallsAreRecordedInLlmStatistics() throws Exception {
     db.update("insert into llm_calls(user_id,purpose,language,status,duration_ms) values(null,'REVIEW','PYTHON','OK',1200)");

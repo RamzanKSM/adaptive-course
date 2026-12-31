@@ -2,6 +2,7 @@ import { currentLocale, tr } from './locale'
 import { uiText } from './uiText'
 import { CSSProperties, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, post, remove } from './api'
+import { useUnsaved } from './unsaved'
 import { DrawSound } from './drawSound'
 import { Burst, Icon, useToast } from './fx'
 import { plural } from './session'
@@ -54,6 +55,7 @@ export function DrawSettingsForm({ request, initial, onSaved }: { request: Reque
     if (initial) return
     request(() => api<SettingsView>('/admin/draw/settings')).then(v => { if (v) { setSaved(v); setDraft(v) } })
   }, [request, initial])
+  useUnsaved('draw-settings', !!saved && !!draft && JSON.stringify({ ...draft, defaults: undefined }) !== JSON.stringify({ ...saved, defaults: undefined }))
   if (!saved || !draft) return <div className="sk sk-card" />
   const { defaults } = saved
   const fields = (s: DrawSettings) => JSON.stringify({ ...s, defaults: undefined })
@@ -113,8 +115,8 @@ export function DrawSettingsForm({ request, initial, onSaved }: { request: Reque
           <button type="button" className="ghost" disabled={!draft.sound} onClick={testSound}>{uiText("Проверить")}</button></div></label>
     </div>
     <div className="pair-actions">
-      <button className="primary" disabled={!dirty || busy}>{busy ? uiText("Сохраняем…") : uiText("Сохранить")}</button>
-      <button type="button" className="ghost" onClick={() => setDraft({ ...defaults })}>{uiText("Значения по умолчанию")}</button>
+      <button className="primary" disabled={!dirty || busy}>{busy ? uiText("Сохраняем…") : uiText("Сохранить настройки жребия")}</button>
+      <button type="button" className="ghost" onClick={() => window.confirm(uiText("Вернуть настройки жребия к значениям по умолчанию? Изменения применятся после «Сохранить настройки жребия».")) && setDraft({ ...defaults })}>{uiText("Значения по умолчанию")}</button>
     </div>
   </form>
 }

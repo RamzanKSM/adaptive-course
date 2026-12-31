@@ -15,7 +15,9 @@ export interface ServiceStatus { available: boolean; reason?: string }
 export interface DiagnosticQuestion { id: Id; ordinal: number; skillCode: string; prompt: string; options: string[] }
 export interface Diagnostic { completed: boolean; questions: DiagnosticQuestion[] }
 /** integrative — a complex task of a topic's 3rd iteration (the topic with 1–2 earlier ones, as at the attestation). */
-export interface Task { id: Id; title: string; statement: string; starterCode?: string; redo?: boolean; hard?: boolean; integrative?: boolean }
+export interface Task { id: Id; title: string; statement: string; starterCode?: string; redo?: boolean; hard?: boolean; integrative?: boolean
+  /** Checks of this task sent so far (after the last revoked one); draft — the code saved on the server while solving. */
+  attempts?: number; draft?: { code: string; updatedAt: string } | null }
 /** Who or what closed a lesson; null while it is open and for lessons finished before the field existed. */
 export type LessonFinishReason = 'STUDENT' | 'LOGOUT' | 'IDLE' | 'TEACHER'
 /** lastActivityAt + idleMinutes: the server finishes the lesson (finishReason 'IDLE') once that moment has passed. */
@@ -35,7 +37,7 @@ export interface Review { accepted: boolean; summary: string; issues: { line: nu
 export type Grader = 'TESTS' | 'LLM'
 /** A wrong output in a task without hidden tests: the statement's expected output next to what the program printed. */
 export interface OutputMismatch { expected: string; actual: string }
-export interface Attempt { id: Id; passed: Flag; output?: string | null; console?: ConsoleRun | null; grader?: Grader; review?: Review | null; mismatch?: OutputMismatch | null }
+export interface Attempt { id: Id; attempt?: number; passed: Flag; output?: string | null; console?: ConsoleRun | null; grader?: Grader; review?: Review | null; mismatch?: OutputMismatch | null }
 export interface ChatMessage { id: Id | string; role: 'STUDENT' | 'ASSISTANT'; content: string; createdAt?: string; taskId?: Id | null }
 /** Practice progress and, separately, the diagnostic result. confirmedByDiagnostic skips practice; it is not practice credit. */
 /** dueIn — lessons until the topic's next repetition: 0 — this lesson (or the next one to start), 1 — the one after it; null — not started, closed or accelerated. */

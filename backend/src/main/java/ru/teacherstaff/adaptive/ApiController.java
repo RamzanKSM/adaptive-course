@@ -975,7 +975,7 @@ public class ApiController {
 
     private Map<String, Object> taskView(long userId, Map<String, Object> task) {
         boolean redo = redo(userId, task.get("id"));
-        return Map.of("id", task.get("id"), "title", translations.text((String) task.get("title"), "task-title", List.of()), "statement", translations.taskStatement((String) task.get("statement"), task.get("id")), "starterCode", task.get("starter_code"), "redo", redo, "hard", "HARD".equals(task.get("mode")), "integrative", AttestationBank.INTEGRATIVE.mode().equals(task.get("mode")));
+        return obj("id", task.get("id"), "title", translations.text((String) task.get("title"), "task-title", List.of()), "statement", translations.taskStatement((String) task.get("statement"), task.get("id")), "starterCode", task.get("starter_code"), "redo", redo, "attempts", CheckFeedback.attempts(db, userId, task.get("id")), "draft", TaskDrafts.draft(db, userId, task.get("id")), "hard", "HARD".equals(task.get("mode")), "integrative", AttestationBank.INTEGRATIVE.mode().equals(task.get("mode")));
     }
 
     /**
@@ -1224,6 +1224,7 @@ public class ApiController {
             consoleWaitNs = System.nanoTime() - waitStarted;
         }
         var consoleRun = timedConsole.console();
+        result = CheckFeedback.crashFirst(result, lang, consoleRun);
         var mismatch = outputMismatch(result, goal, cases.isEmpty(), consoleRun);
         String reviewJson = review == null ? null : jsonText(review.view());
         // The sandbox itself failed (Piston/isolate crash, service down): not the student's mistake, so no attempt is recorded.
@@ -1247,9 +1248,10 @@ public class ApiController {
                 for (var target : db.queryForList("select skill_code from task_target_skills where task_id=?", task))
                     credit(u, (String) target.get("skill_code"), ((Number) l.get("id")).longValue(), ((Number) l.get("number")).intValue(), task, id);
             if (finalResult.passed()) practices.solved(((Number) l.get("id")).longValue(), task);
+            if (finalResult.passed()) TaskDrafts.solved(db, u, task);
             return id;
         });
-        var response = ResponseEntity.ok(obj("id", submissionId, "passed", result.passed(), "output", result.output(), "console", consoleRun == null ? null : consoleRun.view(),
+        var response = ResponseEntity.ok(obj("id", submissionId, "attempt", CheckFeedback.attempts(db, u, task), "passed", result.passed(), "output", result.output(), "console", consoleRun == null ? null : consoleRun.view(),
                                              "grader", grader, "review", review == null ? null : review.view(), "mismatch", mismatch, "progress", progress(u, lang), "retake", retakeView(((Number) l.get("id")).longValue(), task), "practice", practiceView(((Number) l.get("id")).longValue(), task)));
         logCheckTiming(u, task, lang, testsNs, finalConsole, finalConsoleWait, System.nanoTime() - received);
         return response;

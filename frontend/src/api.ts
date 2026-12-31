@@ -10,14 +10,15 @@ export class ApiError extends Error {
 const REASONS: Record<string, string> = {
   DISABLED_GLOBALLY: 'Учебный помощник выключен преподавателем для всего курса.',
   DISABLED_BY_CONFIGURATION: 'Учебный помощник отключён в настройках сервера.',
-  DISABLED_FOR_STUDENT: 'Учебный помощник выключен для вашей учётной записи.',
+  DISABLED_FOR_STUDENT: 'Учебный помощник выключен для твоей учётной записи.',
   DISABLED_IN_HARD_MODE: 'В hard mode помощник отключён — разбирайся сам.',
   STUDENT_RUNTIME_NOT_VALIDATED: 'Учебный помощник ещё не допущен к работе со студентами.',
   APP_SERVER_NOT_CONFIGURED: 'Учебный помощник не настроен на сервере.',
   APP_SERVER_UNAVAILABLE: 'Учебный помощник временно недоступен.',
   LESSON_FINISHED: 'Урок уже завершён. Начни новый урок.',
 }
-export const humanize = (reason?: string | null) => reason ? (REASONS[reason] ? uiText(REASONS[reason]) : reason) : ''
+/** A known reason in words; an unknown internal code (UPPER_SNAKE) never reaches a student as is. */
+export const humanize = (reason?: string | null) => reason ? (REASONS[reason] ? uiText(REASONS[reason]) : /^[A-Z][A-Z0-9_]+$/.test(reason) ? tr(currentLocale(), 'Сейчас это недоступно. Попробуй позже.', 'Indisponible pour le moment. Réessaie plus tard.', 'ما متاح هسي. جرب بعدين.') : reason) : ''
 
 let unauthorizedHandler: (() => void) | null = null
 export const onUnauthorized = (handler: (() => void) | null) => { unauthorizedHandler = handler }
@@ -30,11 +31,18 @@ export function setStationToken(token: string | null) {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api${path}`, {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
     ...options,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', 'Accept-Language': currentLocale(), ...(path.startsWith('/station') ? { 'X-Board-Station': stationToken() ?? '' } : {}), ...(options.headers ?? {}) }
-  })
+    })
+  } catch (error) {
+    if (options.signal?.aborted) throw error
+    // No answer at all: the network, not the server. The code typed in the editor stays where it is.
+    throw new ApiError(tr(currentLocale(), 'Нет связи с сервером. Проверь интернет и повтори — твой код не потерян.', 'Pas de connexion au serveur. Vérifie Internet et réessaie — ton code n’est pas perdu.', 'ما في اتصال بالخادم. اتأكد من الإنترنت وحاول تاني — كودك ما ضاع.'), 0, 'NETWORK')
+  }
   if (!response.ok) throw await failure(response, path)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
@@ -49,9 +57,9 @@ async function failure(response: Response, path: string): Promise<ApiError> {
   if (response.status === 401 && path.startsWith('/station')) { setStationToken(null); return new ApiError(tr(currentLocale(), 'Компьютер у доски отключён', 'L’ordinateur du tableau est déconnecté', 'كمبيوتر السبورة اتفصل'), 401) }
   if (response.status === 401 && !path.startsWith('/auth/login')) {
     unauthorizedHandler?.()
-    return new ApiError(tr(currentLocale(), 'Сессия истекла. Войдите снова.', 'La session a expiré. Reconnectez-vous.', 'الجلسة انتهت. سجل دخولك تاني.'), 401)
+    return new ApiError(tr(currentLocale(), 'Сессия истекла. Войди снова.', 'La session a expiré. Reconnecte-toi.', 'الجلسة انتهت. سجل دخولك تاني.'), 401)
   }
-  return new ApiError(humanize(body?.message) ||tr(currentLocale(), `Ошибка сервера (${response.status})`, `Erreur du serveur (${response.status})`, `خطأ في الخادم (${response.status})`), response.status, body?.error)
+  return new ApiError(humanize(body?.message) || (response.status >= 500 ? tr(currentLocale(), `Сервер не ответил как надо (${response.status}). Подожди немного и повтори.`, `Le serveur a mal répondu (${response.status}). Attends un peu et réessaie.`, `الخادم ما رد صاح (${response.status}). استنى شوية وحاول تاني.`) : tr(currentLocale(), `Ошибка сервера (${response.status})`, `Erreur du serveur (${response.status})`, `خطأ في الخادم (${response.status})`)), response.status, body?.error)
 }
 
 /** Fetches a file (same session cookie and error handling as api) and saves it through a temporary download link. */

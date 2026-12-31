@@ -536,8 +536,9 @@ pre { overflow: auto; background: var(--surface-2); padding: 12px; border-radius
 .toast.reward .toast-icon { background: var(--brand); color: #fff; animation: pop 600ms var(--ease-out) 120ms both; }
 
 /* ───────── Motion ───────── */
-.enter { animation: fade-up 460ms var(--ease-out) both; }
-.enter-side { animation: slide-in-right 420ms var(--ease-out) both; }
+/* backwards, not both: a kept end transform (an identity matrix) would make the block the containing block of the phone's fixed action bar. */
+.enter { animation: fade-up 460ms var(--ease-out) backwards; }
+.enter-side { animation: slide-in-right 420ms var(--ease-out) backwards; }
 .shake { animation: shake 420ms var(--ease-out); }
 @keyframes fade-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes drop-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
@@ -1206,6 +1207,7 @@ th.text .sort { justify-content: flex-start; }
 .board-lag.ok { color: var(--success-ink); }
 .board-lag.warn { color: var(--warn-ink); }
 .board-lag.bad { color: var(--danger-ink); }
+.board-lag.live { color: var(--brand-ink); font-weight: 600; }
 .presence:empty, .board-member-list .presence { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
 :is(.presence:empty, .board-member-list .presence).on { background: var(--success); }
 .suggest-tag { padding: 1px 8px; border-radius: 4px; background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 600; }
@@ -1316,7 +1318,8 @@ th.text .sort { justify-content: flex-start; }
 .board-step.active { border-color: var(--brand); background: var(--brand-soft); color: var(--ink); font-weight: 600; }
 .board-step.active .board-num { color: var(--brand-ink); }
 .board-step-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-step-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--success-soft); color: var(--success); flex: none; }
+/* «Начато» is a neutral dot, never a green tick: on the projector a tick reads as «верно». */
+.board-step-mark { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: currentColor; opacity: .55; flex: none; }
 .board-body { flex: 1; min-height: 0; }
 .board-item { display: grid; grid-template-columns: minmax(380px, 38%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "task work"; column-gap: 24px; height: 100%; min-width: 0; }
 .board-item[hidden] { display: none; }
@@ -1855,3 +1858,34 @@ button.console-hide:hover { background: rgb(255 255 255 / .12); }
 @media (pointer: coarse) {
   .editor-box .cm-editor .cm-content, .editor-box .cm-editor .cm-gutters { font-size: 16px; }
 }
+
+/* UX audit 2026-12-29: hints over check errors, «код не изменился», focus on dark segments, touch targets. */
+.check-hints { list-style: none; padding: 0; display: grid; gap: 6px; }
+.check-hints li { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-line); font-weight: 500; line-height: 1.45; }
+.check-hints li .icon { flex: none; margin-top: 2px; }
+.same-code-note { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn-ink); font-weight: 500; }
+.task-head .title:focus { outline: none; }
+.task-head .title:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+:is(.segmented, .period, .effort-options) button.active:focus-visible, .work-tabs button[aria-pressed="true"]:focus-visible { outline: 3px solid var(--brand); outline-offset: -5px; box-shadow: inset 0 0 0 2px #fff; }
+.lesson-notice .small-button { flex: none; }
+@media (pointer: coarse) {
+  :is(.segmented, .period, .effort-options, .work-tabs) button, .small-button, button.link { min-height: 44px; }
+  .choice { min-height: 44px; }
+  /* The interactive board in class (1920 touch): bigger radios, checkboxes and the test's controls. */
+  input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; }
+  .board-screen button, .board-zoom button, .parsons-tools button, .board-actions button { min-height: 48px; min-width: 48px; }
+}
+/* On a phone the lesson's «Запустить / Отправить» bar is fixed at the bottom: toasts rise above it instead of covering it. */
+@media (max-width: 800px) { body:has(.work > .task .task-actions:not([hidden] .task-actions)) .toasts { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+/* A wide task column (a 1920 screen): the statement on the left, the editor and the check on the right, each scrolled on
+   its own, so reading a step and writing its line need no scrolling back and forth (UX audit 2026-12-29). */
+/* Only on wide screens: a query container is a containing block for fixed elements (the phone's action bar). */
+@media (min-width: 1200px) { .work { container: work / inline-size; } }
+@container work (min-width: 1550px) {
+  .task:not(.hard-task) > .task-text, .task:not(.hard-task) > .task-work { min-width: 0; }
+  .task:not(.hard-task) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); grid-template-areas: "head head" "text work"; grid-template-rows: auto 1fr; column-gap: 28px; align-items: start; align-content: start; }
+  .task:not(.hard-task) > .task-head { grid-area: head; }
+  .task:not(.hard-task) > .task-text { grid-area: text; }
+  .task:not(.hard-task) > .task-work { grid-area: work; position: sticky; top: calc(var(--topbar-h, 60px) + 12px); max-height: calc(100vh - var(--topbar-h, 60px) - 24px); overflow-y: auto; padding-bottom: 8px; }
+}
+.created-account { margin-top: 14px; display: grid; gap: 6px; }

@@ -1731,6 +1731,10 @@ class BoardTests implements DisposableBean {
         }
         if (FORMAT_ATTESTATION.equals(format) && attestationOptions(lang, group, now, Set.of()).isEmpty())
             throw noAttestationTask(lang, group, now, false);
+        // A student writing an attestation is not called again (UX audit 2026-12-29): the new call would take over the
+        // screen of the running work. The teacher finishes or cancels it first.
+        if (count("select count(*) from board_tests where user_id=? and format=? and status='STARTED' and (paused_at is not null or ends_at>=?)", user, FORMAT_ATTESTATION, iso(now.minus(GRACE))) > 0)
+            throw new ApiError("ATTESTATION_RUNNING", "У студента идёт аттестация — дождись сдачи или заверши её, потом вызывай снова");
         db.update("update board_tests set status='CANCELLED' where user_id=? and status='CALLED'", user);
         long id = db.queryForObject("insert into board_tests(user_id,group_name,language,status,called_at,called_by,call_expires_at,kinds,duration_seconds,source,format,selection_json) values(?,?,?,'CALLED',?,?,?,?,?,?,?,?) returning id", Long.class,
                                     user, group, lang.name(), iso(now), admin, iso(now.plus(CALL)), write(kinds), seconds, source, format, selection);
